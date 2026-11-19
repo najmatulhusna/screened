@@ -3,7 +3,6 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\WatchItemController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AdminController;
-use App\Http\Controllers\WatchController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\MyAlbumController;
 
