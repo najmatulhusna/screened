@@ -5,6 +5,10 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\MyAlbumController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\Admin\TransactionController;
+use App\Http\Controllers\Admin\VipPackageController;
+use App\Http\Controllers\Admin\PaymentApprovalController;
 
 // Collection
 Route::get('/', [WatchItemController::class, 'index'])->name('collection');
@@ -15,6 +19,7 @@ Route::post('/watchitem/{id}/review', [WatchItemController::class, 'storeReview'
 Route::get('/vip', [PaymentController::class, 'vipPage'])->name('vip');
 Route::post('/checkout', [PaymentController::class, 'checkout'])->middleware('auth')->name('checkout');
 Route::get('/payment/status/{orderId}', [PaymentController::class, 'status'])->middleware('auth')->name('payment.status');
+Route::post('/payment/report', [PaymentController::class, 'report'])->middleware('auth')->name('payment.report');
 Route::post('/payment/callback', [PaymentController::class, 'callback'])->name('payment.callback');
 Route::get('/payment/done', [PaymentController::class, 'done'])->name('payment.done');
 
@@ -31,6 +36,12 @@ Route::post('/watchitem/{id}/favorite', [WatchItemController::class, 'toggleFavo
 Route::get('/favorites', [WatchItemController::class, 'favorites'])->name('favorites')->middleware('auth');
 Route::delete('/favorites/{id}', [WatchItemController::class, 'destroyFavorite'])->name('favorites.destroy')->middleware('auth');
 Route::delete('/watchitem/{id}/progress', [WatchItemController::class, 'destroyProgress'])->name('watchitem.progress.destroy')->middleware('auth');
+
+// Notifikasi website user (database notification) — hanya notifikasi miliknya sendiri
+Route::get('/notifications/{id}/read', [NotificationController::class, 'read'])
+    ->whereUuid('id')->middleware('auth')->name('notifications.read');
+Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])
+    ->middleware('auth')->name('notifications.readAll');
 
 // My Album (album tontonan pribadi - fitur VIP).
 // Halaman bisa dibuka guest (state terkunci); semua aksi tulis wajib login + VIP (dicek lagi di backend).
@@ -56,12 +67,10 @@ Route::post('/admin/login', [AuthController::class, 'adminLogin']);
 Route::post('/admin/logout', [AuthController::class, 'adminLogout'])->name('admin.logout');
 
 // Admin Panel (protected by admin middleware)
-use App\Http\Controllers\Admin\TransactionController;
-use App\Http\Controllers\Admin\VipPackageController;
-
 Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('dashboard');
     Route::get('/manage', [AdminController::class, 'manage'])->name('manage');
+    Route::delete('/manage/bulk', [AdminController::class, 'destroyBulk'])->name('manage.bulkDestroy');
     Route::get('/api/items', [AdminController::class, 'apiIndex'])->name('api.items');
     Route::delete('/review/{id}', [AdminController::class, 'destroyReview'])->name('review.destroy');
     Route::get('/add', [AdminController::class, 'add'])->name('add');
@@ -79,10 +88,28 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     // Kelola paket VIP (harga + durasi)
     Route::post('/vip-packages', [VipPackageController::class, 'store'])->name('packages.store');
     Route::delete('/vip-packages/{id}', [VipPackageController::class, 'destroy'])->name('packages.destroy');
+
+    // Verifikasi & persetujuan pembayaran VIP (hanya admin terautentikasi)
+    Route::post('/payments/{id}/approve', [PaymentApprovalController::class, 'approve'])
+        ->whereNumber('id')->name('payments.approve');
+    Route::post('/payments/{id}/reject', [PaymentApprovalController::class, 'reject'])
+        ->whereNumber('id')->name('payments.reject');
+    Route::post('/payments/{id}/review', [PaymentApprovalController::class, 'requestReview'])
+        ->whereNumber('id')->name('payments.review');
+    Route::post('/users/{id}/telegram', [PaymentApprovalController::class, 'updateTelegram'])
+        ->whereNumber('id')->name('users.telegram');
+
+    // Notifikasi website admin (database notification)
+    Route::get('/notifications/{id}/read', [NotificationController::class, 'adminRead'])
+        ->whereUuid('id')->name('notifications.read');
+    Route::post('/notifications/read-all', [NotificationController::class, 'adminReadAll'])
+        ->name('notifications.readAll');
 });
 
 Route::get('/_tg-debug', fn () => [
     'review' => config('services.telegram.thread_review'),
     'error' => config('services.telegram.thread_error'),
+    'payment' => config('services.telegram.thread_payment'),
+    'issue' => config('services.telegram.thread_issue'),
     'token_set' => (bool) config('services.telegram.token'),
 ]);

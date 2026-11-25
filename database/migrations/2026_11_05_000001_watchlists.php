@@ -17,6 +17,11 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // DB lama sudah punya tabel ini (dibuat manual) -> jangan dibuat ulang.
+        if (Schema::hasTable('user_watchlists')) {
+            return;
+        }
+
         Schema::create('user_watchlists', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')
@@ -27,7 +32,7 @@ return new class extends Migration
                   ->constrained('watch_items')
                   ->nullOnDelete();
 
-            // Snapshot data Collection / input manual
+            // Input manual
             $table->string('title', 255);
             $table->enum('type', ['Movie', 'Drama', 'Series', 'Tv Show'])->default('Movie');
             $table->integer('release_year')->nullable();

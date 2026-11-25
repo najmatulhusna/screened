@@ -19,6 +19,9 @@ return new class extends Migration
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password', 255);
             $table->longtext('data')->nullable;
+            $table->timestamp('vip_until')->nullable();          // masa aktif VIP
+            $table->string('telegram_chat_id', 30)->nullable(); // chat id Telegram (diisi admin)
+            $table->timestamp('telegram_verified_at')->nullable();
             $table->rememberToken();
             $table->timestamps();
         });
@@ -37,6 +40,20 @@ return new class extends Migration
             $table->longText('payload');
             $table->integer('last_activity')->index();
         });
+
+        // Notifikasi website (bell) milik user & admin — sebelumnya dibuat manual
+        // di database, jadi tidak ada migration-nya. Dibuat di sini (bukan file baru)
+        // supaya instalasi baru & test mendapat tabel yang sama.
+        if (! Schema::hasTable('notifications')) {
+            Schema::create('notifications', function (Blueprint $table) {
+                $table->uuid('id')->primary();
+                $table->string('type');
+                $table->morphs('notifiable');
+                $table->text('data');
+                $table->timestamp('read_at')->nullable();
+                $table->timestamps();
+            });
+        }
     }
 
     public function down(): void
@@ -44,5 +61,6 @@ return new class extends Migration
         Schema::dropIfExists('users');
         Schema::dropIfExists('password_reset_tokens');
         Schema::dropIfExists('sessions');
+        Schema::dropIfExists('notifications');
     }
 };

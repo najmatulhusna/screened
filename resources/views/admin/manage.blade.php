@@ -4,11 +4,25 @@
 @section('content')
 <div class="container-fluid">
 
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
         <h1 class="h3 mb-0">Manage Items</h1>
-        <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addModal">
-            <i class="bi bi-plus-circle"></i> Add New
-        </button>
+        <div class="d-flex gap-2">
+            {{-- tombol submit milik form bulk delete di bawah --}}
+            <form method="POST" action="{{ route('admin.manage.bulkDestroy') }}" id="bulkDeleteForm">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-outline-danger btn-sm js-bulk-delete" disabled
+                    data-confirm
+                    data-title="Hapus item terpilih?"
+                    data-text="Item beserta review-nya akan dihapus permanen."
+                    data-submit="Ya, Hapus">
+                    <i class="bi bi-trash"></i> Hapus Terpilih (<span class="js-bulk-count">0</span>)
+                </button>
+            </form>
+            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addModal">
+                <i class="bi bi-plus-circle"></i> Add New
+            </button>
+        </div>
     </div>
 
     <div class="card">
@@ -21,6 +35,9 @@
                 <table id="manageTable" class="table table-striped table-hover align-middle w-100">
                     <thead>
                         <tr>
+                            <th style="width: 40px;">
+                                <input type="checkbox" id="checkAll" title="Pilih semua">
+                            </th>
                             <th style="width: 60px;">No</th>
                             <th>Title</th>
                             <th>Type</th>
@@ -114,6 +131,14 @@
             ordering: true,
             order: [[1, 'asc']],
             columns: [
+                {
+                    data: 'id',
+                    orderable: false,
+                    searchable: false,
+                    render: function(data) {
+                        return '<input type="checkbox" class="row-check" value="' + data + '">';
+                    }
+                },
                 { data: null, orderable: false, searchable: false, defaultContent: '' },
                 { data: 'title', orderable: false },
                 { data: 'type', orderable: false },
@@ -133,8 +158,9 @@
             drawCallback: function() {
                 var start = this.api().page.info().start;
                 $('#manageTable tbody tr').each(function(i) {
-                    $('td:eq(0)', this).text(start + i + 1);
+                    $('td:eq(1)', this).text(start + i + 1);
                 });
+                syncBulkState();
             },
             language: {
                 search: "Search:",
@@ -155,6 +181,44 @@
             var row = table.row($(this).closest('tr')).data();
             fillEditModal(row, $(this).data('id'));
             bootstrap.Modal.getOrCreateInstance(document.getElementById('editModal')).show();
+        });
+
+        /* ---------- bulk delete (checkbox) ---------- */
+        function selectedIds() {
+            return $('#manageTable tbody .row-check:checked').map(function() {
+                return this.value;
+            }).get();
+        }
+
+        function syncBulkState() {
+            var $checks = $('#manageTable tbody .row-check');
+            var checked = $checks.filter(':checked').length;
+
+            $('.js-bulk-count').text(checked);
+            $('.js-bulk-delete').prop('disabled', checked === 0);
+            $('#checkAll').prop('checked', $checks.length > 0 && checked === $checks.length);
+        }
+
+        // centang / batalkan centang semua baris di halaman aktif
+        $('#checkAll').on('change', function() {
+            $('#manageTable tbody .row-check').prop('checked', this.checked);
+            syncBulkState();
+        });
+
+        $('#manageTable').on('change', '.row-check', syncBulkState);
+        table.on('draw', syncBulkState);
+
+        // Isi input tersembunyi saat tombol diklik (sebelum confirm-modal mencegah
+        // default). Catatan: confirm-modal memanggil form.submit() native yang TIDAK
+        // memancarkan event 'submit', jadi pengisian tidak boleh di event submit.
+        $('.js-bulk-delete').on('click', function() {
+            $('#bulkDeleteForm .bulk-id').remove();
+
+            selectedIds().forEach(function(id) {
+                $('#bulkDeleteForm').append(
+                    $('<input>', { type: 'hidden', name: 'ids[]', value: id, class: 'bulk-id' })
+                );
+            });
         });
     });
 

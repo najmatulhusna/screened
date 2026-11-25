@@ -26,6 +26,12 @@ return new class extends Migration
             $table->integer('total_episodes')->nullable();
             $table->decimal('rating', 3, 1)->nullable();
             $table->text('review')->nullable();
+            // Kolom berikut sudah ada di database produksi (ditambahkan lewat
+            // migration lama yang kini tidak ada di repo) -> ikut dibuat di sini
+            // supaya instalasi baru & test punya skema yang sama.
+            $table->longtext('episodes')->nullable();
+            $table->unsignedSmallInteger('free_preview_minutes')->default(10);
+            $table->string('trailer_url')->nullable();
             $table->timestamps();
         });
     }
@@ -35,6 +41,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('watch-items');
+        Schema::dropIfExists('watch_items');
     }
 };

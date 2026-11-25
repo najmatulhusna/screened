@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\PaymentApproval;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\VipPackage;
@@ -11,8 +12,8 @@ use Illuminate\Http\Request;
 class TransactionController extends Controller
 {
     /**
-     * Halaman kelola VIP: tambah/hapus paket VIP + data berlangganan.
-     * Tabel transaksinya diisi lewat AJAX (DataTables).
+     * Halaman kelola VIP: paket VIP, antrean verifikasi (approve/reject)
+     * & pengaturan Telegram user. Tabel transaksi diisi lewat AJAX (DataTables).
      */
     public function index()
     {
@@ -21,31 +22,72 @@ class TransactionController extends Controller
             'success_count' => Transaction::where('status', Transaction::STATUS_SUCCESS)->count(),
             'pending_count' => Transaction::where('status', Transaction::STATUS_PENDING)->count(),
             'total_count' => Transaction::count(),
+            'review_count' => PaymentApproval::where('status', PaymentApproval::STATUS_PENDING)->count(),
+            'approved_count' => PaymentApproval::where('status', PaymentApproval::STATUS_APPROVED)->count(),
+            'rejected_count' => PaymentApproval::where('status', PaymentApproval::STATUS_REJECTED)->count(),
         ];
 
         return view('admin.transactions', [
             'stats' => $stats,
             'packages' => VipPackage::latest()->get(),
-            'users' => User::orderBy('username')->get(['id', 'username', 'email']),
+            'users' => User::orderBy('username')
+                ->get(['id', 'username', 'email', 'telegram_chat_id', 'telegram_verified_at']),
         ]);
     }
 
     /** Data transaksi untuk DataTables (dipanggil via AJAX). */
     public function apiIndex(Request $request)
     {
-        $query = Transaction::with('user')->latest();
+        $query = Transaction::with([
+            'user',
+            'latestApproval.admin',
+            'approvals' => fn ($q) => $q->with('admin')->latest('id'),
+        ])->latest();
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
+        // filter status approval (antrean verifikasi admin)
+        $approvalFilter = (string) $request->input('approval', '');
+
+        match ($approvalFilter) {
+            'pending' => $query->whereHas(
+                'approvals',
+                fn ($q) => $q->where('status', PaymentApproval::STATUS_PENDING)
+            ),
+            'approved' => $query->whereHas(
+                'approvals',
+                fn ($q) => $q->where('status', PaymentApproval::STATUS_APPROVED)
+            ),
+            'rejected' => $query->whereHas(
+                'approvals',
+                fn ($q) => $q->where('status', PaymentApproval::STATUS_REJECTED)
+            ),
+            'none' => $query->whereDoesntHave('approvals'),
+            default => null,
+        };
+
         $rows = $query->get()->map(function (Transaction $transaction) {
             $user = $transaction->user;
+            $approval = $transaction->latestApproval;
+            $needsCheck = (bool) ($approval && $approval->isPending());
+
+            $history = $transaction->approvals->map(fn (PaymentApproval $a) => [
+                'status' => $a->status,
+                'label' => $a->statusLabel(),
+                'note' => $a->note,
+                'source' => $a->source,
+                'admin' => $a->actor(),
+                'decided_at' => $a->decided_at?->format('d M Y H:i'),
+                'created_at' => $a->created_at?->format('d M Y H:i'),
+            ])->values();
 
             return [
                 'id' => $transaction->id,
                 'username' => $user?->username ?? '-',
                 'email' => $user?->email ?? '-',
+                'user_name' => $user?->name ?? '-',
                 'vip_until' => $user?->isVip() ? $user->vip_until->format('d M Y H:i') : null,
                 'type' => strtoupper($transaction->type),
                 'amount' => (float) $transaction->amount,
@@ -55,19 +97,73 @@ class TransactionController extends Controller
                 'midtrans_order_id' => $transaction->midtrans_order_id ?: '-',
                 'created_at' => $transaction->created_at?->format('d M Y H:i'),
                 'paid_at' => $transaction->paid_at?->format('d M Y H:i'),
-                'action' => '<form method="POST" action="' . route('admin.transactions.destroy', $transaction->id) . '">'
-                    . csrf_field() . method_field('DELETE')
-                    . '<button type="submit" class="btn btn-sm btn-outline-danger"'
-                    . ' data-confirm'
-                    . ' data-title="Hapus transaksi ini?"'
-                    . ' data-text="Transaksi ' . e($transaction->midtrans_order_id) . ' akan dihapus permanen."'
-                    . ' data-submit="Ya, Hapus">'
-                    . '<i class="bi bi-trash"></i> Hapus</button>'
-                    . '</form>',
+                'expires_at' => $transaction->expires_at?->format('d M Y H:i'),
+                'approval_status' => $approval?->status ?? '',
+                'approval_label' => $approval?->statusLabel() ?? '—',
+                'approval_note' => $approval?->note,
+                'approval_source' => $approval?->source,
+                'approval_admin' => $approval && $approval->source === 'admin' ? $approval->actor() : null,
+                'approval_decided_at' => $approval?->decided_at?->format('d M Y H:i'),
+                'needs_check' => $needsCheck,
+                'history' => $history,
+                'action' => $this->actionButtons($transaction, $needsCheck, $transaction->approvals->isEmpty()),
             ];
         });
 
         return response()->json(['data' => $rows->values()]);
+    }
+
+    /**
+     * Tombol aksi per baris:
+     *  - Detail  : selalu
+     *  - Approve / Reject : hanya bila approval berstatus pending
+     *  - Periksa : transaksi belum sukses & belum pernah masuk antrean verifikasi
+     *  - Hapus   : selalu
+     */
+    private function actionButtons(Transaction $transaction, bool $needsCheck, bool $neverReviewed): string
+    {
+        $html = '<button type="button" class="btn btn-sm btn-outline-info js-detail" '
+            .'data-id="'.e($transaction->id).'">'
+            .'<i class="bi bi-eye"></i> Detail</button>';
+
+        if ($needsCheck) {
+            $html .= ' <form method="POST" action="'.route('admin.payments.approve', $transaction->id).'" class="d-inline">'
+                .csrf_field()
+                .'<button type="submit" class="btn btn-sm btn-success"'
+                .' data-confirm'
+                .' data-title="Setujui pembayaran ini?"'
+                .' data-text="Sistem akan memverifikasi ke Midtrans lebih dulu. VIP user diaktifkan sesuai durasi transaksi."'
+                .' data-submit="Ya, Setujui">'
+                .'<i class="bi bi-check2-circle"></i> Approve</button>'
+                .'</form>';
+
+            $html .= ' <button type="button" class="btn btn-sm btn-warning js-reject"'
+                .' data-id="'.e($transaction->id).'"'
+                .' data-order="'.e((string) $transaction->midtrans_order_id).'">'
+                .'<i class="bi bi-x-circle"></i> Reject</button>';
+        } elseif ($neverReviewed && $transaction->status !== Transaction::STATUS_SUCCESS) {
+            $html .= ' <form method="POST" action="'.route('admin.payments.review', $transaction->id).'" class="d-inline">'
+                .csrf_field()
+                .'<button type="submit" class="btn btn-sm btn-outline-warning"'
+                .' data-confirm'
+                .' data-title="Masukkan ke antrean verifikasi?"'
+                .' data-text="Transaksi ini akan ditandai perlu diperiksa, lalu bisa di-approve atau di-reject."'
+                .' data-submit="Ya, Periksa">'
+                .'<i class="bi bi-search"></i> Periksa</button>'
+                .'</form>';
+        }
+
+        $html .= ' <form method="POST" action="'.route('admin.transactions.destroy', $transaction->id).'" class="d-inline">'
+            .csrf_field().method_field('DELETE')
+            .'<button type="submit" class="btn btn-sm btn-outline-danger"'
+            .' data-confirm'
+            .' data-title="Hapus transaksi ini?"'
+            .' data-text="Transaksi '.e($transaction->midtrans_order_id).' akan dihapus permanen."'
+            .' data-submit="Ya, Hapus">'
+            .'<i class="bi bi-trash"></i> Hapus</button>'
+            .'</form>';
+
+        return $html;
     }
 
     /** Tambah transaksi manual (pembayaran offline / koreksi data). */

@@ -50,6 +50,15 @@
         </div>
         <div class="col-sm-6 col-xl-3">
             <div class="info-box">
+                <span class="info-box-icon bg-orange"><i class="bi bi-search"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Perlu Verifikasi</span>
+                    <span class="info-box-number">{{ $stats['review_count'] }}</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="info-box">
                 <span class="info-box-icon bg-secondary"><i class="bi bi-receipt"></i></span>
                 <div class="info-box-content">
                     <span class="info-box-text">Total Transaksi</span>
@@ -152,11 +161,81 @@
         </div>
     </div>
 
+    {{-- ============ NOTIFIKASI TELEGRAM USER (Chat ID diisi & diverifikasi admin) ============ --}}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h3 class="card-title h6 mb-0"><i class="bi bi-telegram"></i> Notifikasi Telegram User</h3>
+            <input type="search" id="tgSearch" class="form-control form-control-sm" style="max-width: 260px;"
+                placeholder="Cari username / email / chat id">
+        </div>
+        <div class="card-body">
+            <p class="small text-body-secondary mb-3">
+                Chat ID diisi dan ditandai <b>terverifikasi oleh admin</b>. Notifikasi pembayaran pribadi
+                (berhasil / pending / diperiksa / disetujui / ditolak) hanya dikirim ke user yang chat ID-nya
+                sudah terisi &amp; terverifikasi. Kosongkan kolom untuk berhenti mengirim.
+            </p>
+
+            <div class="table-responsive" style="max-height: 340px; overflow: auto;">
+                <table class="table table-sm table-striped align-middle mb-0" id="tgTable">
+                    <thead>
+                        <tr>
+                            <th>User</th>
+                            <th>Email</th>
+                            <th>Chat ID</th>
+                            <th>Status</th>
+                            <th style="width: 300px;">Atur Chat ID</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($users as $tgUser)
+                            <tr data-search="{{ strtolower($tgUser->username.' '.$tgUser->email.' '.($tgUser->telegram_chat_id ?? '')) }}">
+                                <td class="fw-semibold">{{ $tgUser->username }}</td>
+                                <td class="small">{{ $tgUser->email }}</td>
+                                <td><code class="small">{{ $tgUser->telegram_chat_id ?: '—' }}</code></td>
+                                <td>
+                                    @if($tgUser->telegramLinked())
+                                        <span class="badge text-bg-success"><i class="bi bi-check-circle"></i> Terhubung</span>
+                                    @elseif($tgUser->telegram_chat_id)
+                                        <span class="badge text-bg-warning">Belum diverifikasi</span>
+                                    @else
+                                        <span class="badge text-bg-secondary">Belum diisi</span>
+                                    @endif
+                                </td>
+                                <td>
+                                    <form method="POST" action="{{ route('admin.users.telegram', $tgUser->id) }}" class="d-flex gap-1">
+                                        @csrf
+                                        <input type="text" name="telegram_chat_id" class="form-control form-control-sm"
+                                            value="{{ $tgUser->telegram_chat_id }}" placeholder="123456789"
+                                            pattern="-?[0-9]{1,30}" title="Chat ID berupa angka">
+                                        <button type="submit" class="btn btn-sm btn-primary text-nowrap">
+                                            <i class="bi bi-save"></i> Simpan
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="text-center text-body-secondary py-3">Belum ada user terdaftar.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
     {{-- ============ DATA BERLANGGANAN & TRANSAKSI (AJAX DataTables) ============ --}}
     <div class="card shadow-sm">
         <div class="card-header py-2">
             <h3 class="card-title h6 mb-0"><i class="bi bi-people"></i> Data Berlangganan &amp; Transaksi</h3>
-            <div class="card-tools">
+            <div class="card-tools d-flex gap-2">
+                <select id="txApprovalFilter" class="form-select form-select-sm" style="width: 190px;">
+                    <option value="">Semua Approval</option>
+                    <option value="pending">Menunggu Verifikasi</option>
+                    <option value="approved">Disetujui</option>
+                    <option value="rejected">Ditolak</option>
+                    <option value="none">Tanpa Approval</option>
+                </select>
                 <select id="txStatusFilter" class="form-select form-select-sm" style="width: 140px;">
                     <option value="">Semua Status</option>
                     @foreach(['pending', 'success', 'failed', 'expired'] as $statusOption)
@@ -177,10 +256,11 @@
                             <th>Harga</th>
                             <th>Berlaku</th>
                             <th>Status</th>
+                            <th>Approval</th>
                             <th>Metode</th>
                             <th>Order ID</th>
                             <th>Dibuat</th>
-                            <th style="width: 110px;">Aksi</th>
+                            <th style="width: 240px;">Aksi</th>
                         </tr>
                     </thead>
                 </table>
@@ -273,6 +353,117 @@
     </div>
 </div>
 
+{{-- ============ MODAL TOLAK PEMBAYARAN (wajib alasan) ============ --}}
+<div class="modal fade" id="rejectTxModal" tabindex="-1" aria-labelledby="rejectTxLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" id="rejectTxForm" action="" class="modal-content">
+            @csrf
+            <div class="modal-header">
+                <h2 class="modal-title h5" id="rejectTxLabel"><i class="bi bi-x-circle"></i> Tolak Pembayaran</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small mb-2">Order: <code id="rejectTxOrder">-</code></p>
+                <div class="alert alert-warning py-2 small">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    Pastikan kamu sudah memverifikasi transaksi dari sumber yang valid
+                    (dashboard Midtrans / mutasi bank) sebelum menolak.
+                    User akan menerima notifikasi beserta alasan penolakan.
+                </div>
+                <label class="form-label" for="rejectTxNote">Alasan penolakan <span class="text-danger">*</span></label>
+                <textarea name="note" id="rejectTxNote" class="form-control" rows="3"
+                    minlength="3" maxlength="500" required
+                    placeholder="Contoh: tidak ditemukan pembayaran dengan nominal tersebut pada mutasi bank."></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-warning btn-sm"><i class="bi bi-x-octagon"></i> Tolak Pembayaran</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{{-- ============ MODAL DETAIL PEMBAYARAN ============ --}}
+<div class="modal fade" id="detailTxModal" tabindex="-1" aria-labelledby="detailTxLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5" id="detailTxLabel"><i class="bi bi-receipt"></i> Detail Pembayaran</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="small text-body-secondary">User</div>
+                        <div id="dtUser" class="fw-semibold">-</div>
+                        <div id="dtEmail" class="small text-body-secondary">-</div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="small text-body-secondary">Order ID</div>
+                        <code id="dtOrder">-</code>
+                    </div>
+
+                    <div class="col-md-3">
+                        <div class="small text-body-secondary">Nominal</div>
+                        <div id="dtAmount" class="fw-semibold">-</div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="small text-body-secondary">Durasi</div>
+                        <div id="dtDays">-</div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="small text-body-secondary">Status Transaksi</div>
+                        <div id="dtStatus">-</div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="small text-body-secondary">Status Approval</div>
+                        <div id="dtApproval">-</div>
+                    </div>
+
+                    <div class="col-md-4">
+                        <div class="small text-body-secondary">Metode Pembayaran</div>
+                        <div id="dtMethod">-</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small text-body-secondary">Dibuat</div>
+                        <div id="dtCreated">-</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small text-body-secondary">Dibayar</div>
+                        <div id="dtPaid">-</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small text-body-secondary">Berakhir (order)</div>
+                        <div id="dtExpires">-</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small text-body-secondary">VIP user s/d</div>
+                        <div id="dtVip" class="text-warning">-</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small text-body-secondary">Diputuskan oleh</div>
+                        <div id="dtDecider">-</div>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="small text-body-secondary">Catatan / alasan</div>
+                        <div id="dtNote" class="small">-</div>
+                    </div>
+                </div>
+
+                <hr>
+                <h3 class="h6 fw-semibold"><i class="bi bi-clock-history"></i> Riwayat tindakan admin</h3>
+                <ul class="list-unstyled small mb-0" id="dtHistory">
+                    <li class="text-body-secondary">Belum ada tindakan.</li>
+                </ul>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/jquery.dataTables.min.css">
 <style>
     .dataTables_wrapper { width: 100% !important; }
@@ -303,15 +494,29 @@
         }
 
         var statusColor = { success: 'success', pending: 'warning', failed: 'danger', expired: 'secondary' };
+        var approvalColor = { pending: 'warning', approved: 'success', rejected: 'danger' };
+
+        var statusFilterEl = document.getElementById('txStatusFilter');
+        var approvalFilterEl = document.getElementById('txApprovalFilter');
+
+        // preset filter dari URL, mis. link dari dashboard: /admin/transactions?approval=pending
+        try {
+            var urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.get('status')) statusFilterEl.value = urlParams.get('status');
+            if (urlParams.get('approval')) approvalFilterEl.value = urlParams.get('approval');
+        } catch (e) {}
+
+        var rejectUrlTpl = @json(route('admin.payments.reject', ['id' => '__TXID__']));
 
         var table = $('#txTable').DataTable({
             ajax: {
                 url: @json(route('admin.api.transactions')),
                 data: function (d) {
-                    d.status = document.getElementById('txStatusFilter').value || '';
+                    d.status = statusFilterEl.value || '';
+                    d.approval = approvalFilterEl.value || '';
                 }
             },
-            order: [[8, 'desc']],
+            order: [[9, 'desc']],
             columns: [
                 { data: null, orderable: false, searchable: false, defaultContent: '' },
                 {
@@ -322,6 +527,9 @@
                             '<br><small class="text-body-secondary">' + esc(row.email) + '</small>';
                         if (row.vip_until) {
                             html += '<br><small class="text-warning">VIP s/d ' + esc(row.vip_until) + '</small>';
+                        }
+                        if (row.needs_check) {
+                            html += '<br><small class="text-warning"><i class="bi bi-search"></i> perlu verifikasi</small>';
                         }
                         return html;
                     }
@@ -339,6 +547,15 @@
                     orderable: false,
                     render: function (d) {
                         return '<span class="badge text-bg-' + (statusColor[d] || 'secondary') + '">' + esc(d) + '</span>';
+                    }
+                },
+                {
+                    data: 'approval_status',
+                    orderable: false,
+                    render: function (d, type, row) {
+                        if (!d) return '<span class="badge text-bg-light border text-body-secondary">—</span>';
+                        return '<span class="badge text-bg-' + (approvalColor[d] || 'secondary') + '">' +
+                            esc(row.approval_label || d) + '</span>';
                     }
                 },
                 { data: 'payment_method', orderable: false, render: function (d) { return esc(d); } },
@@ -377,18 +594,93 @@
             }
         });
 
-        // filter status via AJAX
-        document.getElementById('txStatusFilter').addEventListener('change', function () {
+        // filter status & status approval via AJAX
+        statusFilterEl.addEventListener('change', function () {
+            table.ajax.reload();
+        });
+        approvalFilterEl.addEventListener('change', function () {
             table.ajax.reload();
         });
 
+        // tombol Reject -> modal wajib alasan
+        $('#txTable tbody').on('click', '.js-reject', function () {
+            var id = this.dataset.id || '';
+            document.getElementById('rejectTxForm').action = rejectUrlTpl.replace('__TXID__', id);
+            document.getElementById('rejectTxOrder').textContent = this.dataset.order || '-';
+            document.getElementById('rejectTxNote').value = '';
+            if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('rejectTxModal')).show();
+        });
+
+        // tombol Detail -> isi modal dari baris DataTables
+        $('#txTable tbody').on('click', '.js-detail', function () {
+            var row = table.row($(this).closest('tr')).data();
+            if (!row) return;
+            fillDetail(row);
+            if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('detailTxModal')).show();
+        });
+
+        function fillDetail(r) {
+            document.getElementById('dtUser').textContent = (r.user_name || '-') + ' (' + (r.username || '-') + ')';
+            document.getElementById('dtEmail').textContent = r.email || '-';
+            document.getElementById('dtOrder').textContent = r.midtrans_order_id || '-';
+            document.getElementById('dtAmount').textContent = rp(r.amount);
+            document.getElementById('dtDays').textContent = r.duration_days ? r.duration_days + ' hari' : '-';
+            document.getElementById('dtStatus').innerHTML =
+                '<span class="badge text-bg-' + (statusColor[r.status] || 'secondary') + '">' + esc(r.status) + '</span>';
+            document.getElementById('dtApproval').innerHTML = r.approval_status
+                ? '<span class="badge text-bg-' + (approvalColor[r.approval_status] || 'secondary') + '">' + esc(r.approval_label) + '</span>'
+                : '<span class="badge text-bg-light border text-body-secondary">—</span>';
+            document.getElementById('dtMethod').textContent = r.payment_method || '-';
+            document.getElementById('dtCreated').textContent = r.created_at || '-';
+            document.getElementById('dtPaid').textContent = r.paid_at || '-';
+            document.getElementById('dtExpires').textContent = r.expires_at || '-';
+            document.getElementById('dtVip').textContent = r.vip_until || '-';
+            document.getElementById('dtDecider').textContent = r.approval_admin || '-';
+            document.getElementById('dtNote').textContent = r.approval_note || '-';
+
+            var hist = document.getElementById('dtHistory');
+            hist.innerHTML = '';
+            if (!r.history || !r.history.length) {
+                hist.innerHTML = '<li class="text-body-secondary">Belum ada tindakan admin.</li>';
+                return;
+            }
+            r.history.forEach(function (h) {
+                var li = document.createElement('li');
+                li.className = 'border-start border-3 ps-2 mb-2';
+                var head = '<span class="badge text-bg-' + (approvalColor[h.status] || 'secondary') + '">' + esc(h.label) + '</span> ' +
+                    '<span class="text-body-secondary">' + esc(h.admin || '-') + ' &middot; ' + esc(h.decided_at || h.created_at || '-') + '</span>';
+                li.innerHTML = head + (h.note ? '<div class="small">' + esc(h.note) + '</div>' : '');
+                hist.appendChild(li);
+            });
+        }
+
+        // pencarian pada daftar Chat ID Telegram user
+        var tgSearch = document.getElementById('tgSearch');
+        if (tgSearch) {
+            tgSearch.addEventListener('input', function () {
+                var q = this.value.toLowerCase();
+                document.querySelectorAll('#tgTable tbody tr').forEach(function (tr) {
+                    var hay = (tr.getAttribute('data-search') || tr.textContent || '').toLowerCase();
+                    tr.style.display = hay.indexOf(q) !== -1 ? '' : 'none';
+                });
+            });
+        }
+
         // kalau ada error validasi, buka lagi modal tambah transaksi
-        @if($errors->any())
+        @if($errors->any() && !$errors->has('note'))
         (function () {
             var el = document.getElementById('addTxModal');
             if (el && window.bootstrap) bootstrap.Modal.getOrCreateInstance(el).show();
         })();
         @endif
+
+        // error pada alasan penolakan -> buka lagi modal reject
+        @error('note')
+        (function () {
+            var el = document.getElementById('rejectTxModal');
+            if (el && window.bootstrap) bootstrap.Modal.getOrCreateInstance(el).show();
+        })();
+        @enderror
     })();
 </script>
 

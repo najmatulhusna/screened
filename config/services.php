@@ -40,6 +40,10 @@ return [
         'chat_id' => env('TELEGRAM_CHAT_ID'),
         'thread_error' => env('TELEGRAM_THREAD_ERROR', 3),
         'thread_review' => env('TELEGRAM_THREAD_REVIEW', 2),
+        'thread_payment' => env('TELEGRAM_THREAD_PAYMENT', 114),
+        // Topik khusus laporan user ("sudah bayar tapi VIP tidak aktif").
+        // Diisi nanti — selama kosong, pesan laporan masuk ke General.
+        'thread_issue' => env('TELEGRAM_THREAD_ISSUE'),
     ],
 
     'midtrans' => [

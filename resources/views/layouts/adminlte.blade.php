@@ -33,6 +33,56 @@
 
                 <ul class="navbar-nav ms-auto">
                     @if(session()->has('admin_id'))
+                        @php
+                            $adminBellModel = \App\Models\Admin::find(session('admin_id'));
+                            $adminBellItems = $adminBellModel
+                                ? $adminBellModel->notifications()->latest()->take(8)->get()
+                                : collect();
+                            $adminBellUnread = $adminBellModel
+                                ? (int) $adminBellModel->notifications()->whereNull('read_at')->count()
+                                : 0;
+                        @endphp
+                        <li class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown"
+                                aria-expanded="false" title="Notifikasi admin" style="position: relative;">
+                                <i class="bi bi-bell"></i>
+                                @if($adminBellUnread)
+                                    <span class="badge rounded-pill bg-danger position-absolute top-0 start-100 translate-middle"
+                                        style="font-size: .6rem;">{{ $adminBellUnread > 99 ? '99+' : $adminBellUnread }}</span>
+                                @endif
+                            </a>
+                            <ul class="dropdown-menu dropdown-menu-end shadow"
+                                style="min-width: 340px; max-height: 420px; overflow-y: auto;">
+                                <li><h6 class="dropdown-header">Notifikasi Pembayaran</h6></li>
+                                @forelse($adminBellItems as $notification)
+                                    <li>
+                                        <a class="dropdown-item {{ $notification->read_at ? '' : 'fw-semibold' }}"
+                                            href="{{ route('admin.notifications.read', $notification->id) }}">
+                                            <span class="d-flex justify-content-between gap-2">
+                                                <span>{{ $notification->data['title'] ?? 'Notifikasi' }}</span>
+                                                <small class="text-body-secondary text-nowrap">{{ $notification->created_at->diffForHumans() }}</small>
+                                            </span>
+                                            <small class="d-block text-body-secondary">
+                                                {{ \Illuminate\Support\Str::limit((string) ($notification->data['body'] ?? ''), 100) }}
+                                            </small>
+                                        </a>
+                                    </li>
+                                @empty
+                                    <li><span class="dropdown-item-text text-body-secondary">Belum ada notifikasi.</span></li>
+                                @endforelse
+                                @if($adminBellUnread)
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li>
+                                        <form method="POST" action="{{ route('admin.notifications.readAll') }}">
+                                            @csrf
+                                            <button type="submit" class="dropdown-item text-center">
+                                                Tandai semua sudah dibaca
+                                            </button>
+                                        </form>
+                                    </li>
+                                @endif
+                            </ul>
+                        </li>
                         <li class="nav-item"><span class="nav-link">Admin</span></li>
                         <li class="nav-item">
                             <form method="POST" action="{{ route('admin.logout') }}">

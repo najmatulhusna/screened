@@ -1692,6 +1692,20 @@ body.public-page .nav-user.nav-user-vip .vip-badge {
     margin-left: 2px;
 }
 
+/* --- Hitung mundur sisa masa aktif VIP (navbar) --- */
+.nav-user .vip-countdown {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 10px;
+    font-size: .6rem;
+    font-weight: 600;
+    color: #ffe9a8;
+    background: rgba(245, 197, 24, .18);
+    border: 1px solid rgba(245, 197, 24, .45);
+    white-space: nowrap;
+}
+
 @keyframes vipGlow {
     0%, 100% {
         box-shadow: 0 0 8px rgba(245, 197, 24, .45), inset 0 0 6px rgba(245, 197, 24, .2);

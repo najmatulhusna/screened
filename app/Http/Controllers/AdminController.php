@@ -7,6 +7,7 @@ use App\Models\WatchItem;
 use App\Models\Review;
 use App\Models\User;
 use App\Models\Admin;
+use App\Models\PaymentApproval;
 use App\Models\Transaction;
 
 class AdminController extends Controller
@@ -69,6 +70,8 @@ class AdminController extends Controller
             'success_count'  => Transaction::where('status', Transaction::STATUS_SUCCESS)->count(),
             'pending_count'  => Transaction::where('status', Transaction::STATUS_PENDING)->count(),
             'total_count'    => Transaction::count(),
+            // pembayaran yang menunggu pemeriksaan manual admin
+            'review_count'   => PaymentApproval::where('status', PaymentApproval::STATUS_PENDING)->count(),
         ];
         $recentTransactions = Transaction::with('user')->latest()->take(5)->get();
 
@@ -183,14 +186,28 @@ class AdminController extends Controller
     }
 
     /**
-     * Sinkronkan input stream_links dari form ke tabel stream_links.
-     * - URL kosong / baris hilang -> link episode dihapus
-     * - form yang tidak mengirim stream_links (mis. JS mati) -> data lama dipertahankan
+     * Hapus satu item beserta review-nya.
      */
     public function destroy($id)
     {
         WatchItem::findOrFail($id)->delete();
         return redirect('/admin/manage')->with('success', 'Item berhasil dihapus!');
+    }
+
+    /** Hapus banyak item sekaligus (checkbox di halaman Manage). */
+    public function destroyBulk(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer|exists:watch_items,id',
+        ]);
+
+        $count = WatchItem::whereIn('id', $data['ids'])->delete();
+
+        return redirect('/admin/manage')->with(
+            'success',
+            $count.' item berhasil dihapus!'
+        );
     }
 
     public function apiIndex()

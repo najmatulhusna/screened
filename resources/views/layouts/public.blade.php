@@ -62,11 +62,57 @@
                             data-submit="Ya, Logout">Logout</button>
                     </form>
                 @elseif(auth()->check())
+                    @php
+                        $bellItems = auth()->user()->notifications()->latest()->take(8)->get();
+                        $bellUnread = (int) auth()->user()->notifications()->whereNull('read_at')->count();
+                    @endphp
+                    <div class="dropdown">
+                        <button type="button" class="nav-link-btn dropdown-toggle" data-bs-toggle="dropdown"
+                            aria-expanded="false" title="Notifikasi" style="position: relative; padding-bottom: 8px;">
+                            <i class="bi bi-bell"></i>
+                            @if($bellUnread)
+                                <span class="badge rounded-pill bg-danger position-absolute top-0 start-100 translate-middle"
+                                    style="font-size: .6rem;">{{ $bellUnread > 99 ? '99+' : $bellUnread }}</span>
+                            @endif
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow"
+                            style="min-width: 330px; max-height: 420px; overflow-y: auto;">
+                            <li><h6 class="dropdown-header">Notifikasi</h6></li>
+                            @forelse($bellItems as $notification)
+                                <li>
+                                    <a class="dropdown-item {{ $notification->read_at ? '' : 'fw-semibold' }}"
+                                        href="{{ route('notifications.read', $notification->id) }}">
+                                        <span class="d-flex justify-content-between gap-2">
+                                            <span>{{ $notification->data['title'] ?? 'Notifikasi' }}</span>
+                                            <small class="text-body-secondary text-nowrap">{{ $notification->created_at->diffForHumans() }}</small>
+                                        </span>
+                                        <small class="d-block text-body-secondary">
+                                            {{ \Illuminate\Support\Str::limit((string) ($notification->data['body'] ?? ''), 90) }}
+                                        </small>
+                                    </a>
+                                </li>
+                            @empty
+                                <li><span class="dropdown-item-text text-body-secondary">Belum ada notifikasi.</span></li>
+                            @endforelse
+                            @if($bellUnread)
+                                <li><hr class="dropdown-divider"></li>
+                                <li>
+                                    <form method="POST" action="{{ route('notifications.readAll') }}">
+                                        @csrf
+                                        <button type="submit" class="dropdown-item text-center">
+                                            Tandai semua sudah dibaca
+                                        </button>
+                                    </form>
+                                </li>
+                            @endif
+                        </ul>
+                    </div>
                     @if(auth()->user()->isVip())
-                        <span class="nav-user nav-user-vip">
+                        <span class="nav-user nav-user-vip" title="Sisa masa aktif VIP: {{ auth()->user()->vipCountdownText() }}">
                             <i class="bi bi-crown-fill"></i>
                             {{ auth()->user()->username }}
                             <span class="vip-badge">VIP</span>
+                            <small class="vip-countdown">{{ auth()->user()->vipCountdownText() }}</small>
                         </span>
                     @else
                         <span class="nav-user">{{ auth()->user()->username }}</span>

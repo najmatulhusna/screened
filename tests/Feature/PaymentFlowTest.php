@@ -1,0 +1,664 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Admin;
+use App\Models\PaymentApproval;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Notifications\AdminPaymentNotification;
+use App\Notifications\VipPaymentNotification;
+use App\Services\PaymentReviewService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/**
+ * Pengujian alur pembayaran VIP (Midtrans webhook + approval admin + notifikasi).
+ *
+ * Skenario:
+ *  1. Pembayaran berhasil (settlement)
+ *  2. Pembayaran pending
+ *  3. Pembayaran gagal / expired
+ *  4. Pending lalu berhasil
+ *  5. Admin menyetujui transaksi terverifikasi
+ *  6. Admin menolak transaksi (+alasan)
+ *  7. Webhook diterima lebih dari sekali (idempoten)
+ *  8. Notifikasi Telegram admin terkirim
+ *  9. Notifikasi Telegram user terkirim (chat id terverifikasi)
+ * 10. Telegram gagal -> transaksi tetap berhasil
+ * 11. User biasa mencoba endpoint approval
+ * 12. VIP tidak aktif dua kali untuk satu transaksi
+ */
+class PaymentFlowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'services.midtrans.server_key' => 'SB-Mid-server-unit-test',
+            'services.midtrans.client_key' => 'SB-Mid-client-unit-test',
+            'services.midtrans.is_production' => false,
+            'services.telegram.token' => '123456:unit-test-token',
+            'services.telegram.chat_id' => '-100999999999',
+            'services.telegram.thread_payment' => 2,
+        ]);
+
+        // AppServiceProvider memaksa session.driver=cookie di luar local
+        // (dibutuhkan di Wasmer) -> pakai driver array selama testing.
+        config(['session.driver' => 'array']);
+
+        $this->fakeHttp();
+    }
+
+    /* ====================================================================
+     |  1. Pembayaran berhasil
+     * ================================================================= */
+
+    public function test_settlement_payment_activates_vip_and_sends_website_notification(): void
+    {
+        $this->makeAdmin();
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'settlement'))
+            ->assertOk();
+
+        $transaction->refresh();
+        $user->refresh();
+
+        $this->assertSame(Transaction::STATUS_SUCCESS, $transaction->status);
+        $this->assertNotNull($transaction->paid_at);
+        $this->assertTrue($user->isVip(), 'VIP harus aktif setelah settlement');
+        $this->assertSame(now()->addDays(30)->format('Y-m-d'), $user->vip_until->format('Y-m-d'));
+
+        // notifikasi website hanya untuk user pemilik transaksi
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_type' => User::class,
+            'notifiable_id' => $user->id,
+            'type' => VipPaymentNotification::class,
+        ]);
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_type' => Admin::class,
+            'type' => AdminPaymentNotification::class,
+        ]);
+    }
+
+    /* ====================================================================
+     |  2. Pembayaran pending
+     * ================================================================= */
+
+    public function test_pending_payment_does_not_activate_vip(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'pending'))
+            ->assertOk();
+
+        $transaction->refresh();
+        $user->refresh();
+
+        $this->assertSame(Transaction::STATUS_PENDING, $transaction->status);
+        $this->assertFalse($user->isVip(), 'Pending tidak boleh memberi VIP');
+        $this->assertNull($user->vip_until);
+        $this->assertFalse($transaction->hasPendingReview());
+    }
+
+    /* ====================================================================
+     |  3. Pembayaran gagal / expired
+     * ================================================================= */
+
+    public function test_expired_and_denied_payments_do_not_activate_vip(): void
+    {
+        foreach (['expire', 'deny', 'cancel'] as $midtransStatus) {
+            $user = $this->makeUser(['email' => $midtransStatus.'@example.com']);
+            $transaction = $this->makeTransaction($user);
+
+            $this->postJson('/payment/callback', $this->signedPayload($transaction, $midtransStatus))
+                ->assertOk();
+
+            $transaction->refresh();
+            $user->refresh();
+
+            $this->assertSame(Transaction::STATUS_EXPIRED, $transaction->status);
+            $this->assertFalse($user->isVip(), "Status {$midtransStatus} tidak boleh memberi VIP");
+        }
+    }
+
+    /* ====================================================================
+     |  4. Pending kemudian berhasil
+     * ================================================================= */
+
+    public function test_pending_payment_that_later_settles_activates_vip(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'pending'))->assertOk();
+        $this->assertFalse($user->fresh()->isVip());
+
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'settlement'))->assertOk();
+
+        $this->assertSame(Transaction::STATUS_SUCCESS, $transaction->fresh()->status);
+        $this->assertTrue($user->fresh()->isVip());
+    }
+
+    public function test_polling_status_endpoint_confirms_payment_via_midtrans_api(): void
+    {
+        $this->fakeHttp([
+            'api.sandbox.midtrans.com/v2/*/status' => Http::response([
+                'transaction_status' => 'settlement',
+                'payment_type' => 'qris',
+                'status_code' => '200',
+            ]),
+            'api.telegram.org/*' => Http::response(['ok' => true]),
+            '*' => Http::response([]),
+        ]);
+
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $this->actingAs($user)
+            ->getJson('/payment/status/'.$transaction->midtrans_order_id)
+            ->assertOk()
+            ->assertJson(['status' => Transaction::STATUS_SUCCESS]);
+
+        $this->assertTrue($user->fresh()->isVip());
+    }
+
+    /* ====================================================================
+     |  5. Admin menyetujui transaksi
+     * ================================================================= */
+
+    public function test_admin_can_approve_transaction_that_needs_verification(): void
+    {
+        // approve WAJIB verifikasi ke Midtrans -> fake endpoint status-nya
+        $this->fakeHttp([
+            'api.sandbox.midtrans.com/v2/*/status' => Http::response([
+                'transaction_status' => 'settlement',
+                'payment_type' => 'qris',
+                'status_code' => '200',
+                'gross_amount' => '30000.00',
+            ]),
+            'api.telegram.org/*' => Http::response(['ok' => true]),
+            '*' => Http::response([]),
+        ]);
+
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        // masuk antrean verifikasi (mis. nominal tidak cocok / diminta admin)
+        $this->withSession(['admin_id' => $admin->id])
+            ->post('/admin/payments/'.$transaction->id.'/review', ['reason' => 'Bukti transfer diterima'])
+            ->assertRedirect();
+
+        $this->assertTrue($transaction->fresh()->hasPendingReview());
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->post('/admin/payments/'.$transaction->id.'/approve', ['note' => 'Sudah dicek di dashboard Midtrans'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $transaction->refresh();
+        $user->refresh();
+
+        $this->assertSame(Transaction::STATUS_SUCCESS, $transaction->status);
+        $this->assertTrue($user->isVip(), 'Approve harus mengaktifkan VIP');
+
+        $approval = $transaction->latestApproval;
+        $this->assertSame(PaymentApproval::STATUS_APPROVED, $approval->status);
+        $this->assertSame($admin->id, $approval->admin_id);
+        $this->assertNotNull($approval->decided_at);
+        $this->assertSame('Sudah dicek di dashboard Midtrans', $approval->note);
+
+        // tidak boleh diputuskan dua kali
+        $vipUntil = $user->vip_until;
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->post('/admin/payments/'.$transaction->id.'/approve')
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertTrue($vipUntil->equalTo($user->fresh()->vip_until), 'VIP tidak boleh bertambah dua kali');
+    }
+
+    /* ====================================================================
+     |  6. Admin menolak transaksi
+     * ================================================================= */
+
+    public function test_admin_can_reject_transaction_with_reason_and_user_is_notified(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user, ['status' => Transaction::STATUS_PENDING]);
+
+        // alasan wajib diisi
+        $this->withSession(['admin_id' => $admin->id])
+            ->post('/admin/payments/'.$transaction->id.'/reject', ['note' => ''])
+            ->assertSessionHasErrors('note');
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->post('/admin/payments/'.$transaction->id.'/reject', [
+                'note' => 'Tidak ada pembayaran masuk pada mutasi bank.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $transaction->refresh();
+        $user->refresh();
+
+        $this->assertSame(Transaction::STATUS_FAILED, $transaction->status);
+        $this->assertFalse($user->isVip(), 'Reject tidak boleh memberi VIP');
+
+        $approval = $transaction->latestApproval;
+        $this->assertSame(PaymentApproval::STATUS_REJECTED, $approval->status);
+        $this->assertSame('Tidak ada pembayaran masuk pada mutasi bank.', $approval->note);
+        $this->assertSame($admin->id, $approval->admin_id);
+        $this->assertNotNull($approval->decided_at);
+
+        // user menerima notifikasi berisi alasan
+        $notification = $user->notifications()->where('type', VipPaymentNotification::class)->latest('id')->first();
+        $this->assertNotNull($notification);
+        $this->assertStringContainsString('ditolak', strtolower($notification->data['title']));
+        $this->assertStringContainsString('mutasi bank', $notification->data['body']);
+    }
+
+    public function test_admin_cannot_reject_payment_that_already_succeeded(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user, ['status' => Transaction::STATUS_SUCCESS, 'paid_at' => now()]);
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->post('/admin/payments/'.$transaction->id.'/reject', ['note' => 'alasan apa saja'])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertSame(Transaction::STATUS_SUCCESS, $transaction->fresh()->status);
+    }
+
+    /* ====================================================================
+     |  7 & 12. Webhook duplikat + VIP tidak aktif dua kali
+     * ================================================================= */
+
+    public function test_duplicate_webhook_does_not_extend_vip_twice(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $payload = $this->signedPayload($transaction, 'settlement');
+
+        $this->postJson('/payment/callback', $payload)->assertOk();
+        $firstVipUntil = $user->fresh()->vip_until;
+        $this->assertNotNull($firstVipUntil);
+
+        // webhook yang sama diterima berulang (retry Midtrans)
+        $this->postJson('/payment/callback', $payload)->assertOk();
+        $this->postJson('/payment/callback', $payload)->assertOk();
+
+        $this->assertTrue(
+            $firstVipUntil->equalTo($user->fresh()->vip_until),
+            'VIP tidak boleh bertambah karena webhook duplikat'
+        );
+
+        // hanya satu approval "close on success" yang dibuat, tidak ada antrean nyangkut
+        $this->assertSame(0, PaymentApproval::where('status', PaymentApproval::STATUS_PENDING)->count());
+    }
+
+    /* ====================================================================
+     |  8. Notifikasi Telegram admin
+     * ================================================================= */
+
+    public function test_admin_telegram_notification_is_sent_for_new_payment(): void
+    {
+        $this->fakeHttp([
+            'api.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
+                'token' => 'snap-token-test',
+                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-test',
+            ]),
+            'api.telegram.org/*' => Http::response(['ok' => true]),
+            '*' => Http::response([]),
+        ]);
+
+        $this->makeAdmin();
+        $user = $this->makeUser();
+
+        $this->actingAs($user)->postJson('/checkout', [])->assertOk();
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), 'api.telegram.org')
+                && str_contains($request['text'] ?? '', 'PEMBAYARAN VIP BARU');
+        });
+
+        // notifikasi website admin juga tercatat
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_type' => Admin::class,
+            'type' => AdminPaymentNotification::class,
+        ]);
+    }
+
+    /* ====================================================================
+     |  9. Notifikasi Telegram user (chat id terverifikasi admin)
+     * ================================================================= */
+
+    public function test_user_telegram_notification_is_sent_when_chat_id_verified(): void
+    {
+        $user = $this->makeUser([
+            'telegram_chat_id' => '987654321',
+            'telegram_verified_at' => now(),
+        ]);
+        $transaction = $this->makeTransaction($user);
+
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'settlement'))->assertOk();
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), 'api.telegram.org')
+                && str_contains($request['text'] ?? '', 'PEMBAYARAN VIP BERHASIL')
+                && ($request['chat_id'] ?? null) === '987654321';
+        });
+    }
+
+    public function test_user_telegram_notification_is_not_sent_when_chat_id_unverified(): void
+    {
+        // chat id diisi tapi belum diverifikasi admin -> jangan kirim ke user
+        $user = $this->makeUser(['telegram_chat_id' => '111222333']);
+        $transaction = $this->makeTransaction($user);
+
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'settlement'))->assertOk();
+
+        $this->assertSame(
+            0,
+            $this->telegramSentTo('111222333'),
+            'Chat ID belum terverifikasi tidak boleh menerima pesan pribadi'
+        );
+        $this->assertTrue($user->fresh()->isVip());
+    }
+
+    /* ====================================================================
+     |  10. Telegram gagal -> transaksi tetap berhasil
+     * ================================================================= */
+
+    public function test_telegram_failure_does_not_break_payment(): void
+    {
+        $this->fakeHttp([
+            'api.telegram.org/*' => Http::response('{"ok":false,"description":"rate limited"}', 429),
+            '*' => Http::response([]),
+        ]);
+
+        $user = $this->makeUser(['telegram_chat_id' => '555666777', 'telegram_verified_at' => now()]);
+        $transaction = $this->makeTransaction($user);
+
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'settlement'))
+            ->assertOk();
+
+        $this->assertSame(Transaction::STATUS_SUCCESS, $transaction->fresh()->status);
+        $this->assertTrue($user->fresh()->isVip(), 'VIP tetap aktif meski Telegram gagal');
+    }
+
+    /* ====================================================================
+     |  11. User biasa tidak bisa mengakses endpoint approval
+     * ================================================================= */
+
+    public function test_regular_user_cannot_approve_payment(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $this->actingAs($user)
+            ->post('/admin/payments/'.$transaction->id.'/approve')
+            ->assertRedirect('/admin/login');
+
+        $this->actingAs($user)
+            ->post('/admin/payments/'.$transaction->id.'/reject', ['note' => 'saya mau menolak sendiri'])
+            ->assertRedirect('/admin/login');
+
+        $transaction->refresh();
+        $user->refresh();
+
+        $this->assertSame(Transaction::STATUS_PENDING, $transaction->status);
+        $this->assertFalse($user->isVip());
+        $this->assertSame(0, PaymentApproval::count());
+    }
+
+    public function test_guest_cannot_approve_payment(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $this->post('/admin/payments/'.$transaction->id.'/approve')
+            ->assertRedirect('/admin/login');
+    }
+
+    /* ====================================================================
+     |  Keamanan webhook & antrean verifikasi
+     * ================================================================= */
+
+    public function test_webhook_with_invalid_signature_is_rejected(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $payload = $this->signedPayload($transaction, 'settlement');
+        $payload['signature_key'] = str_repeat('0', 128);
+
+        $this->postJson('/payment/callback', $payload)->assertStatus(403);
+
+        $this->assertSame(Transaction::STATUS_PENDING, $transaction->fresh()->status);
+        $this->assertFalse($user->fresh()->isVip());
+    }
+
+    public function test_amount_mismatch_is_rejected_and_queued_for_manual_review(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user, ['amount' => 30000]);
+
+        $payload = $this->signedPayload($transaction, 'settlement', ['gross_amount' => '1.00']);
+
+        $this->postJson('/payment/callback', $payload)->assertStatus(403);
+
+        $transaction->refresh();
+
+        $this->assertSame(Transaction::STATUS_PENDING, $transaction->status, 'Nominal beda tidak boleh sukses');
+        $this->assertFalse($user->fresh()->isVip());
+        $this->assertTrue($transaction->hasPendingReview(), 'Masuk antrean verifikasi admin');
+    }
+
+    public function test_fraud_challenge_is_queued_for_manual_review_instead_of_auto_success(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $payload = $this->signedPayload($transaction, 'capture', ['fraud_status' => 'challenge']);
+
+        $this->postJson('/payment/callback', $payload)->assertOk();
+
+        $transaction->refresh();
+
+        $this->assertSame(Transaction::STATUS_PENDING, $transaction->status);
+        $this->assertFalse($user->fresh()->isVip());
+        $this->assertTrue($transaction->hasPendingReview());
+    }
+
+    public function test_status_can_only_be_confirmed_once_even_when_webhook_and_poll_race(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        // dua "proses" menerapkan status yang sama secara bergantian
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'settlement'))->assertOk();
+        $first = $user->fresh()->vip_until;
+
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'settlement'))->assertOk();
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'pending'))->assertOk();
+
+        $this->assertSame(Transaction::STATUS_SUCCESS, $transaction->fresh()->status, 'Sukses tidak boleh diturunkan');
+        $this->assertTrue($first->equalTo($user->fresh()->vip_until));
+    }
+
+    public function test_user_can_only_read_own_notifications(): void
+    {
+        $owner = $this->makeUser(['email' => 'owner@example.com']);
+        $stranger = $this->makeUser(['email' => 'stranger@example.com']);
+
+        $owner->notify(new VipPaymentNotification([
+            'title' => 'Milik owner',
+            'body' => 'isi notifikasi',
+            'level' => 'success',
+        ]));
+
+        $notification = $owner->notifications()->first();
+
+        $this->actingAs($stranger)
+            ->get('/notifications/'.$notification->id.'/read')
+            ->assertNotFound();
+
+        $this->assertNull($notification->fresh()->read_at);
+
+        $this->actingAs($owner)
+            ->get('/notifications/'.$notification->id.'/read')
+            ->assertRedirect();
+
+        $this->assertNotNull($notification->fresh()->read_at);
+    }
+
+    /* ====================================================================
+     |  Smoke test view (pastikan halaman ter-compile tanpa error)
+     * ================================================================= */
+
+    public function test_kelola_vip_admin_page_renders(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+        app(PaymentReviewService::class)->flag($transaction, 'Smoke test');
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->get('/admin/transactions')
+            ->assertOk();
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->get('/admin/api/transactions?approval=pending')
+            ->assertOk()
+            ->assertJsonFragment(['midtrans_order_id' => $transaction->midtrans_order_id]);
+    }
+
+    public function test_admin_dashboard_renders(): void
+    {
+        $admin = $this->makeAdmin();
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->get('/admin/dashboard')
+            ->assertOk();
+    }
+
+    public function test_homepage_renders_for_guest(): void
+    {
+        $this->get('/')->assertOk();
+    }
+
+    /* ====================================================================
+     |  HELPERS
+     * ================================================================= */
+
+    /**
+     * Pasang Http::fake dengan pola tertentu.
+     *
+     * Factory HARUS diganti baru: Factory::fake() hanya MENAMBAH stub pada
+     * koleksi yang sudah ada, sehingga stub catch-all dari setUp() akan
+     * menang lebih dulu dan stub spesifik tes ini tidak pernah terpakai.
+     */
+    private function fakeHttp(array $patterns = []): void
+    {
+        Http::swap(new HttpFactory());
+        Http::fake($patterns ?: ['*' => Http::response([])]);
+    }
+
+    private function makeUser(array $attributes = []): User
+    {
+        static $sequence = 0;
+        $sequence++;
+
+        return User::create(array_merge([
+            'username' => 'user'.$sequence,
+            'name' => 'User '.$sequence,
+            'email' => 'user'.$sequence.'@example.com',
+            'password' => Hash::make('password'),
+            'data' => '',
+        ], $attributes));
+    }
+
+    private function makeAdmin(): Admin
+    {
+        return Admin::create([
+            'username' => 'adminunit',
+            'password' => Hash::make('secret'),
+        ]);
+    }
+
+    private function makeTransaction(User $user, array $attributes = []): Transaction
+    {
+        static $sequence = 0;
+        $sequence++;
+
+        return Transaction::create(array_merge([
+            'users_id' => $user->id,
+            'type' => 'vip',
+            'amount' => 30000,
+            'duration_days' => 30,
+            'status' => Transaction::STATUS_PENDING,
+            'payment_method' => null,
+            'midtrans_order_id' => 'VIP-'.$user->id.'-TEST-'.$sequence,
+            'expires_at' => now()->addMinutes(30),
+        ], $attributes));
+    }
+
+    /** Jumlah pesan Telegram yang dikirim ke chat id tertentu. */
+    private function telegramSentTo(string $chatId): int
+    {
+        return Http::recorded()->filter(function ($pair) use ($chatId) {
+            $request = $pair[0];
+
+            return str_contains($request->url(), 'api.telegram.org')
+                && (string) ($request['chat_id'] ?? '') === $chatId;
+        })->count();
+    }
+
+    /** Payload notifikasi Midtrans dengan signature_key yang valid. */
+    private function signedPayload(Transaction $transaction, string $midtransStatus, array $extra = []): array
+    {
+        $statusCode = $extra['status_code'] ?? '200';
+        $grossAmount = $extra['gross_amount'] ?? (string) $transaction->amount;
+
+        $payload = array_merge([
+            'transaction_time' => now()->toDateTimeString(),
+            'transaction_status' => $midtransStatus,
+            'status_code' => $statusCode,
+            'status_message' => 'midtrans notification',
+            'order_id' => $transaction->midtrans_order_id,
+            'gross_amount' => $grossAmount,
+            'payment_type' => 'qris',
+            'signature_key' => hash(
+                'sha512',
+                $transaction->midtrans_order_id.$statusCode.$grossAmount.config('services.midtrans.server_key')
+            ),
+        ], $extra);
+
+        // extra bisa mengubah field yang masuk hitungan signature -> hitung ulang
+        if (isset($extra['gross_amount']) || isset($extra['status_code'])) {
+            $payload['signature_key'] = hash(
+                'sha512',
+                $payload['order_id'].$payload['status_code'].$payload['gross_amount'].config('services.midtrans.server_key')
+            );
+        }
+
+        return $payload;
+    }
+}

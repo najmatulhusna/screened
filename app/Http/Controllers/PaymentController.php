@@ -6,8 +6,13 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Models\VipPackage;
 use App\Services\MidtransService;
+use App\Services\PaymentLockService;
+use App\Services\PaymentNotifier;
+use App\Services\PaymentReviewService;
 use App\Services\SettingsService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 class PaymentController extends Controller
@@ -16,6 +21,7 @@ class PaymentController extends Controller
      * Halaman VIP (terbuka untuk tamu & user login).
      * - Tamu / non-VIP : lihat harga + tombol beli (login dulu bila belum login)
      * - User VIP       : masa berlaku + kartu harga untuk perpanjang
+     * - User login     : melihat status pembayaran terakhirnya
      */
     public function vipPage()
     {
@@ -37,12 +43,39 @@ class PaymentController extends Controller
             ]);
         }
 
+        // status pembayaran terakhir user (ditampilkan sebagai panel di halaman VIP)
+        $payState = null;
+
+        if ($user) {
+            $last = Transaction::where('users_id', $user->id)
+                ->where('type', 'vip')
+                ->with('latestApproval')
+                ->latest()
+                ->first();
+
+            if ($last && $last->created_at->gte(now()->subDays(3))) {
+                // pending lama tanpa pemeriksaan admin = order yang ditinggalkan, jangan ditampilkan
+                $abandoned = $last->status === Transaction::STATUS_PENDING
+                    && ! $last->latestApproval
+                    && $last->created_at->lt(now()->subDay());
+
+                if (! $abandoned) {
+                    $payState = $last->userStatus() + [
+                        'order_id' => $last->midtrans_order_id,
+                        'amount' => (float) $last->amount,
+                    ];
+                }
+            }
+        }
+
         return view('vip', [
             'price' => $price,
             'days' => $days,
             'isVip' => (bool) ($user && $user->isVip()),
             'vipUntil' => $user?->vip_until,
+            'vipCountdown' => $user?->vipCountdownText(),
             'packages' => $packages,
+            'payState' => $payState,
         ]);
     }
 
@@ -82,6 +115,13 @@ class PaymentController extends Controller
             ->latest()
             ->first();
 
+        // order yang sedang diperiksa admin tidak boleh dibayar ulang / diubah
+        if ($existing && $existing->hasPendingReview()) {
+            return response()->json([
+                'message' => 'Pembayaran sebelumnya sedang diperiksa admin. Mohon tunggu hasilnya.',
+            ], 409);
+        }
+
         $orderId = $existing?->midtrans_order_id
             ?? 'VIP-'.$user->id.'-'.now()->format('YmdHis').'-'.Str::upper(Str::random(4));
 
@@ -111,7 +151,7 @@ class PaymentController extends Controller
             return response()->json(['message' => $e->getMessage()], 500);
         }
 
-        Transaction::updateOrCreate(
+        $transaction = Transaction::updateOrCreate(
             ['midtrans_order_id' => $orderId],
             [
                 'users_id' => $user->id,
@@ -123,6 +163,11 @@ class PaymentController extends Controller
                 'expires_at' => now()->addMinutes(30),
             ]
         );
+
+        // hanya transaksi BARU yang dikabarkan (order pending lama tidak notifikasi ulang)
+        if ($transaction->wasRecentlyCreated) {
+            PaymentNotifier::created($transaction->load('user'));
+        }
 
         return response()->json([
             'token' => $snap['token'],
@@ -155,15 +200,60 @@ class PaymentController extends Controller
             }
 
             if ($remote) {
-                $this->applyMidtransStatus($transaction, $remote);
+                $this->applyMidtransStatus($transaction, $remote, 'poll');
                 $transaction->refresh();
             }
         }
 
+        $transaction->load('latestApproval');
+
         return response()->json([
             'status' => $transaction->status,
+            'review' => (bool) $transaction->latestApproval?->isPending(),
+            'rejected' => (bool) $transaction->latestApproval?->isRejected(),
+            'label' => $transaction->userStatus()['label'],
             'vip_until' => optional(auth()->user()->fresh())->vip_until?->toDateTimeString(),
         ]);
+    }
+
+    /**
+     * User melapor "sudah bayar tapi VIP tidak aktif".
+     * Transaksi dimasukkan ke antrean verifikasi + notifikasi Telegram admin
+     * (topik laporan — placeholder TELEGRAM_THREAD_ISSUE).
+     */
+    public function report(Request $request)
+    {
+        $data = $request->validate([
+            'order_id' => 'required|string|max:100',
+            'message' => 'nullable|string|max:500',
+        ]);
+
+        $transaction = Transaction::where('midtrans_order_id', $data['order_id'])
+            ->where('users_id', auth()->id())
+            ->first();
+
+        if (! $transaction) {
+            return back()->with('error', 'Order tidak ditemukan atau bukan milikmu.');
+        }
+
+        // cegah spam laporan (Telegram & bell admin)
+        $key = 'payment-report:'.auth()->id().':'.$transaction->id;
+
+        if (RateLimiter::tooManyAttempts($key, 3)) {
+            return back()->with('error', 'Terlalu banyak laporan. Tunggu '.RateLimiter::availableIn($key).' detik lagi.');
+        }
+
+        RateLimiter::hit($key, 600);
+
+        $message = trim($data['message'] ?? '');
+
+        if ($message === '') {
+            $message = 'User melapor sudah bayar tapi VIP belum aktif.';
+        }
+
+        [$ok, $text] = app(PaymentReviewService::class)->reportIssue($transaction, $message);
+
+        return back()->with($ok ? 'success' : 'info', $text);
     }
 
     /** Callback notifikasi Midtrans (server-to-server, signature diverifikasi). */
@@ -184,10 +274,18 @@ class PaymentController extends Controller
         // pastikan jumlah bayar sesuai yang kita tagih
         if (isset($payload['gross_amount'])
             && (float) $payload['gross_amount'] !== (float) $transaction->amount) {
+            // nominal tidak cocok -> jangan diproses otomatis, minta pemeriksaan admin
+            app(PaymentReviewService::class)->flag(
+                $transaction,
+                'Nominal notifikasi (Rp '.number_format((float) $payload['gross_amount'], 0, ',', '.')
+                .') tidak sama dengan tagihan (Rp '.number_format((float) $transaction->amount, 0, ',', '.').').',
+                'webhook'
+            );
+
             return response()->json(['message' => 'Amount mismatch'], 403);
         }
 
-        $this->applyMidtransStatus($transaction, $payload);
+        $this->applyMidtransStatus($transaction, $payload, 'webhook');
 
         return response()->json(['message' => 'OK']);
     }
@@ -200,44 +298,199 @@ class PaymentController extends Controller
         return redirect($returnUrl);
     }
 
-    /** Terapkan status dari payload Midtrans ke transaksi + aktifkan VIP bila sukses. */
-    private function applyMidtransStatus(Transaction $transaction, array $payload): void
+    /**
+     * Terapkan status dari payload Midtrans ke transaksi + aktifkan VIP bila sukses.
+     *
+     * Aman dipanggil berkali-kali (webhook duplikat / polling bersamaan):
+     *  - dikunci lewat payment_locks (lock yang tertinggal > 120 detik otomatis
+     *    dianggap stale) supaya satu transaksi hanya diproses satu proses
+     *    pada satu waktu;
+     *  - dijalankan dalam database transaction + lockForUpdate pada baris
+     *    transaksi, sehingga transisi ke 'success' hanya terjadi SEKALI
+     *    (VIP tidak pernah aktif dua kali untuk transaksi yang sama);
+     *  - transaksi yang sudah DITOLAK admin tidak diaktifkan otomatis;
+     *  - notifikasi dikirim SETELAH commit & lock dilepas.
+     */
+    private function applyMidtransStatus(Transaction $transaction, array $payload, string $source = 'webhook'): void
     {
-        if ($transaction->status === Transaction::STATUS_SUCCESS) {
+        $locks = app(PaymentLockService::class);
+        $lock = $locks->acquire($transaction, $source);
+
+        if (! $lock) {
+            // sedang diproses proses lain -> biarkan; pemanggil berikutnya
+            // (polling browser / retry Midtrans) membaca status terbaru dari DB.
             return;
         }
 
-        $midtransService = app(MidtransService::class);
-        $status = $midtransService->mapStatus($payload['transaction_status'] ?? null);
+        $note = 'selesai';
 
-        if ($status === Transaction::STATUS_SUCCESS) {
-            $transaction->status = Transaction::STATUS_SUCCESS;
-            $transaction->paid_at = now();
+        try {
+            $result = DB::transaction(function () use ($transaction, $payload, $source) {
+                $fresh = Transaction::whereKey($transaction->id)->lockForUpdate()->first();
 
-            if (! empty($payload['payment_type'])) {
-                $transaction->payment_method = $payload['payment_type'];
-            }
+                if (! $fresh) {
+                    return ['events' => []];
+                }
 
-            $transaction->save();
+                // SUDAH SUKSES -> jangan pernah memberi VIP lagi (idempoten).
+                if ($fresh->status === Transaction::STATUS_SUCCESS) {
+                    return ['events' => [], 'status' => Transaction::STATUS_SUCCESS];
+                }
 
-            $user = User::find($transaction->users_id);
-            if ($user) {
-                // pakai durasi dari transaksi; kalau data lama kosong, pakai pengaturan admin
-                $days = $transaction->duration_days ?: (int) SettingsService::get('vip_days', 30);
-                $user->extendVip($days);
-            }
+                // sudah DITOLAK admin (final) -> jangan aktifkan VIP / ubah status otomatis
+                if ($fresh->latestApproval?->isRejected()) {
+                    return ['events' => [], 'status' => $fresh->status];
+                }
 
+                $midtransStatus = $payload['transaction_status'] ?? null;
+                $events = [];
+
+                // status tidak jelas / fraud challenge -> minta pemeriksaan admin
+                $reviewReason = $this->reviewReason($midtransStatus, $payload);
+
+                if ($reviewReason !== null) {
+                    if (app(PaymentReviewService::class)->recordPending($fresh, $reviewReason, $source)) {
+                        $events[] = ['type' => 'review', 'reason' => $reviewReason];
+                    }
+
+                    return ['events' => $events, 'status' => $fresh->status];
+                }
+
+                $status = app(MidtransService::class)->mapStatus($midtransStatus);
+
+                if ($status === Transaction::STATUS_SUCCESS) {
+                    $fresh->status = Transaction::STATUS_SUCCESS;
+                    $fresh->paid_at = $fresh->paid_at ?: now();
+
+                    if (! empty($payload['payment_type'])) {
+                        $fresh->payment_method = $payload['payment_type'];
+                    }
+
+                    $fresh->save();
+
+                    // tutup antrean verifikasi bila ada: pembayaran sudah terkonfirmasi
+                    app(PaymentReviewService::class)->closeOnSuccess($fresh);
+
+                    $user = User::find($fresh->users_id);
+                    if ($user) {
+                        // pakai durasi dari transaksi; kalau data lama kosong, pakai pengaturan admin
+                        $days = $fresh->duration_days ?: (int) SettingsService::get('vip_days', 30);
+                        $user->extendVip($days);
+                    }
+
+                    $events[] = ['type' => 'succeeded'];
+
+                    return ['events' => $events, 'status' => Transaction::STATUS_SUCCESS];
+                }
+
+                // pending / gagal / kedaluwarsa: catat hanya bila statusnya berubah
+                if ($status !== $fresh->status) {
+                    $fresh->status = $status;
+
+                    if (! empty($payload['payment_type'])) {
+                        $fresh->payment_method = $payload['payment_type'];
+                    }
+
+                    $fresh->save();
+
+                    if (in_array($status, [Transaction::STATUS_FAILED, Transaction::STATUS_EXPIRED], true)) {
+                        $events[] = ['type' => 'failed'];
+
+                        // Pembayaran tidak berhasil -> langsung masuk antrean verifikasi.
+                        // Kalau user melapor "sudah bayar tapi VIP tidak aktif", admin tinggal
+                        // memeriksa baris ini tanpa harus membuat antrean dari nol.
+                        $reason = $status === Transaction::STATUS_EXPIRED
+                            ? 'Pembayaran kedaluwarsa. Menunggu laporan user bila ternyata sudah bayar.'
+                            : 'Pembayaran gagal. Menunggu laporan user bila ternyata sudah bayar.';
+
+                        if (app(PaymentReviewService::class)->recordPending($fresh, $reason, $source)) {
+                            $events[] = ['type' => 'queued', 'reason' => $reason];
+                        }
+                    }
+                }
+
+                // pending yang jelas-jelas lewat batas waktu order tapi Midtrans
+                // masih menyebut pending -> status tidak jelas, minta verifikasi admin
+                // (grace 5 menit supaya tidak menyalakan alarm karena selisih detik)
+                if ($fresh->status === Transaction::STATUS_PENDING
+                    && $midtransStatus === 'pending'
+                    && $fresh->expires_at
+                    && $fresh->expires_at->copy()->addMinutes(5)->isPast()
+                    && app(PaymentReviewService::class)->recordPending(
+                        $fresh,
+                        'Konfirmasi Midtrans belum diterima melewati batas waktu order.',
+                        $source
+                    )) {
+                    $events[] = ['type' => 'review', 'reason' => 'Konfirmasi Midtrans belum diterima melewati batas waktu order.'];
+                }
+
+                return ['events' => $events, 'status' => $fresh->status];
+            });
+        } catch (\Throwable $e) {
+            $note = 'gagal: '.Str::limit($e->getMessage(), 80, '');
+
+            throw $e;
+        } finally {
+            // lock SELALU dilepas, termasuk saat proses gagal
+            $locks->release($lock, $note);
+        }
+
+        $this->fireEvents($transaction, $result['events'] ?? []);
+    }
+
+    /** Alasan transaksi harus diperiksa admin (null = aman diproses otomatis). */
+    private function reviewReason(?string $midtransStatus, array $payload): ?string
+    {
+        $known = ['capture', 'settlement', 'pending', 'deny', 'cancel', 'expire'];
+
+        if ($midtransStatus === null || $midtransStatus === '') {
+            return 'Notifikasi Midtrans tidak memiliki transaction_status.';
+        }
+
+        if (! in_array($midtransStatus, $known, true)) {
+            return "Status Midtrans tidak dikenal: {$midtransStatus}.";
+        }
+
+        if (in_array($midtransStatus, ['capture', 'settlement'], true)
+            && ($payload['fraud_status'] ?? '') === 'challenge') {
+            return 'Pembayaran berstatus challenge (perlu pemeriksaan fraud).';
+        }
+
+        return null;
+    }
+
+    /**
+     * Kirim notifikasi setelah commit & lock dilepas.
+     * Kegagalan notifikasi tidak mempengaruhi status transaksi.
+     */
+    private function fireEvents(Transaction $transaction, array $events): void
+    {
+        if (! $events) {
             return;
         }
 
-        if ($status !== Transaction::STATUS_PENDING) {
-            $transaction->status = $status;
+        $fresh = $transaction->fresh(['user']);
 
-            if (! empty($payload['payment_type'])) {
-                $transaction->payment_method = $payload['payment_type'];
+        foreach ($events as $event) {
+            try {
+                match ($event['type'] ?? '') {
+                    'succeeded' => PaymentNotifier::succeeded($fresh ?? $transaction),
+                    'failed' => PaymentNotifier::failed($fresh ?? $transaction),
+                    'review' => PaymentNotifier::needsReview(
+                        $fresh ?? $transaction,
+                        (string) ($event['reason'] ?? 'Membutuhkan pemeriksaan admin.')
+                    ),
+                    // pembayaran gagal -> masuk antrean: kabari admin saja
+                    // (user sudah dapat notifikasi "pembayaran gagal")
+                    'queued' => PaymentNotifier::queuedForReview(
+                        $fresh ?? $transaction,
+                        (string) ($event['reason'] ?? 'Pembayaran masuk antrean verifikasi.')
+                    ),
+                    default => null,
+                };
+            } catch (\Throwable $e) {
+                report($e); // notifikasi gagal tidak boleh menggagalkan webhook
             }
-
-            $transaction->save();
         }
     }
 }

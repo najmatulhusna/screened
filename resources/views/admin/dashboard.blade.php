@@ -125,6 +125,15 @@
                                 <div class="h4 fw-bold mb-0 text-warning">{{ $txStats['pending_count'] }}</div>
                             </div>
                         </div>
+                        <div class="col-6">
+                            <a href="{{ route('admin.transactions') }}?approval=pending"
+                                class="border rounded p-3 h-100 d-block text-decoration-none {{ $txStats['review_count'] > 0 ? 'border-warning' : '' }}">
+                                <div class="small text-body-secondary">Perlu Verifikasi</div>
+                                <div class="h4 fw-bold mb-0 {{ $txStats['review_count'] > 0 ? 'text-warning' : 'text-body-secondary' }}">
+                                    {{ $txStats['review_count'] }}
+                                </div>
+                            </a>
+                        </div>
                     </div>
                 </div>
             </div>

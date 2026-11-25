@@ -18,9 +18,49 @@
                         <i class="bi bi-crown-fill"></i> VIP aktif sampai {{ $vipUntil->translatedFormat('d F Y') }}
                     </span>
                 </p>
+                {{-- hitung mundur masa aktif --}}
+                <p class="small mb-0 mt-2" style="color: var(--accent);">
+                    <i class="bi bi-hourglass-split"></i> Sisa waktu: {{ $vipCountdown }}
+                </p>
                 <p class="small mb-0 mt-2" style="color: var(--accent);">
                     <i class="bi bi-arrow-repeat"></i> Bayar lagi = masa aktifmu bertambah.
                 </p>
+            @endif
+        @endauth
+
+        @auth
+            @if(!empty($payState))
+                <div class="alert alert-{{ $payState['class'] }} mx-auto mb-4" style="max-width: 640px;">
+                    <div class="fw-semibold">
+                        <i class="bi bi-receipt"></i> {{ $payState['label'] }}
+                    </div>
+                    <div class="small">{{ $payState['message'] }}</div>
+                    <div class="small text-body-secondary mt-1">
+                        Order {{ $payState['order_id'] }} · Rp {{ number_format($payState['amount'], 0, ',', '.') }}
+                    </div>
+
+                    {{-- Sudah bayar tapi VIP tidak aktif? Kirim laporan ke admin. --}}
+                    @if(!in_array($payState['code'], ['active'], true))
+                        <hr class="my-2">
+                        <form method="POST" action="{{ route('payment.report') }}" class="text-start">
+                            @csrf
+                            <input type="hidden" name="order_id" value="{{ $payState['order_id'] }}">
+                            <label for="reportMessage" class="form-label small mb-1">
+                                Sudah bayar tapi VIP belum aktif? Laporkan ke admin.
+                            </label>
+                            <textarea name="message" id="reportMessage" rows="2" maxlength="500"
+                                class="form-control form-control-sm mb-2"
+                                placeholder="Contoh: sudah transfer QRIS tanggal 25 Nov, bukti sudah ada..."></textarea>
+                            <button type="submit" class="btn btn-sm btn-outline-light"
+                                data-confirm
+                                data-title="Kirim laporan pembayaran?"
+                                data-text="Transaksi akan masuk antrean verifikasi admin dan admin akan menerima notifikasi."
+                                data-submit="Ya, Kirim Laporan">
+                                <i class="bi bi-send"></i> Laporkan ke Admin
+                            </button>
+                        </form>
+                    @endif
+                </div>
             @endif
         @endauth
     </div>
@@ -126,6 +166,11 @@
                     fetch('{{ url('/payment/status') }}/' + encodeURIComponent(orderId), {
                         headers: { 'Accept': 'application/json' }
                     }).then(function (r) { return r.json(); }).then(function (d) {
+                        if (d.review || d.rejected) {
+                            showMsg(activeBox, d.label + (d.review ? '. Kami akan memberi kabar setelah selesai.' : '.'), !!d.rejected);
+                            return;
+                        }
+                        
                         if (d.status === 'success') {
                             showMsg(activeBox, 'Pembayaran berhasil! VIP aktif. Memuat ulang...', false);
                             setTimeout(function () { location.reload(); }, 800);
