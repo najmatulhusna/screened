@@ -161,8 +161,52 @@
         </div>
     </div>
 
-    {{-- ============ NOTIFIKASI TELEGRAM USER (Chat ID diisi & diverifikasi admin) ============ --}}
+    {{-- ============ DATA BERLANGGANAN & TRANSAKSI (AJAX DataTables) ============ --}}
     <div class="card shadow-sm mb-4">
+        <div class="card-header py-2">
+            <h3 class="card-title h6 mb-0"><i class="bi bi-people"></i> Data Berlangganan &amp; Transaksi</h3>
+            <div class="card-tools d-flex gap-2">
+                <select id="txApprovalFilter" class="form-select form-select-sm" style="width: 190px;">
+                    <option value="">Semua Approval</option>
+                    <option value="pending">Menunggu Verifikasi</option>
+                    <option value="approved">Disetujui</option>
+                    <option value="rejected">Ditolak</option>
+                    <option value="none">Tanpa Approval</option>
+                </select>
+                <select id="txStatusFilter" class="form-select form-select-sm" style="width: 140px;">
+                    <option value="">Semua Status</option>
+                    @foreach(['pending', 'success', 'failed', 'expired'] as $statusOption)
+                        <option value="{{ $statusOption }}">{{ ucfirst($statusOption) }}</option>
+                    @endforeach
+                </select>
+            </div>
+        </div>
+
+        <div class="card-body">
+            <div class="table-responsive">
+                <table id="txTable" class="table table-striped table-hover align-middle w-100">
+                    <thead>
+                        <tr>
+                            <th style="width: 50px;">No</th>
+                            <th>User</th>
+                            <th>Tipe</th>
+                            <th>Harga</th>
+                            <th>Berlaku</th>
+                            <th>Status</th>
+                            <th>Approval</th>
+                            <th>Metode</th>
+                            <th>Order ID</th>
+                            <th>Dibuat</th>
+                            <th style="width: 240px;">Aksi</th>
+                        </tr>
+                    </thead>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    {{-- ============ NOTIFIKASI TELEGRAM USER & STATUS VIP (paling bawah halaman) ============ --}}
+    <div class="card shadow-sm">
         <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <h3 class="card-title h6 mb-0"><i class="bi bi-telegram"></i> Notifikasi Telegram User &amp; Status VIP</h3>
             <input type="search" id="tgSearch" class="form-control form-control-sm" style="max-width: 260px;"
@@ -245,50 +289,6 @@
                             </tr>
                         @endforelse
                     </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    {{-- ============ DATA BERLANGGANAN & TRANSAKSI (AJAX DataTables) ============ --}}
-    <div class="card shadow-sm">
-        <div class="card-header py-2">
-            <h3 class="card-title h6 mb-0"><i class="bi bi-people"></i> Data Berlangganan &amp; Transaksi</h3>
-            <div class="card-tools d-flex gap-2">
-                <select id="txApprovalFilter" class="form-select form-select-sm" style="width: 190px;">
-                    <option value="">Semua Approval</option>
-                    <option value="pending">Menunggu Verifikasi</option>
-                    <option value="approved">Disetujui</option>
-                    <option value="rejected">Ditolak</option>
-                    <option value="none">Tanpa Approval</option>
-                </select>
-                <select id="txStatusFilter" class="form-select form-select-sm" style="width: 140px;">
-                    <option value="">Semua Status</option>
-                    @foreach(['pending', 'success', 'failed', 'expired'] as $statusOption)
-                        <option value="{{ $statusOption }}">{{ ucfirst($statusOption) }}</option>
-                    @endforeach
-                </select>
-            </div>
-        </div>
-
-        <div class="card-body">
-            <div class="table-responsive">
-                <table id="txTable" class="table table-striped table-hover align-middle w-100">
-                    <thead>
-                        <tr>
-                            <th style="width: 50px;">No</th>
-                            <th>User</th>
-                            <th>Tipe</th>
-                            <th>Harga</th>
-                            <th>Berlaku</th>
-                            <th>Status</th>
-                            <th>Approval</th>
-                            <th>Metode</th>
-                            <th>Order ID</th>
-                            <th>Dibuat</th>
-                            <th style="width: 240px;">Aksi</th>
-                        </tr>
-                    </thead>
                 </table>
             </div>
         </div>
