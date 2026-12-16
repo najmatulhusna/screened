@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Models\PaymentApproval;
+use App\Models\PaymentLock;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Notifications\AdminPaymentNotification;
@@ -746,6 +747,20 @@ class PaymentFlowTest extends TestCase
         $user = $this->makeUser(['vip_until' => now()->addDays(5)]);
         $transaction = $this->makeTransaction($user, ['status' => Transaction::STATUS_SUCCESS]);
 
+        // anak transaksi (antrean verifikasi + lock) ikut menempel di DB produksi
+        PaymentApproval::create([
+            'transaction_id' => $transaction->id,
+            'status' => PaymentApproval::STATUS_PENDING,
+            'source' => 'user',
+            'note' => 'Laporan user',
+        ]);
+        PaymentLock::create([
+            'transaction_id' => $transaction->id,
+            'lock_type' => PaymentLock::TYPE_PAYMENT,
+            'expires_at' => now()->addMinutes(2),
+        ]);
+
+        // error 1451 "Cannot delete or update a parent row" tidak boleh terjadi
         $this->withSession(['admin_id' => $admin->id])
             ->delete('/admin/transactions/'.$transaction->id)
             ->assertRedirect()
@@ -753,6 +768,8 @@ class PaymentFlowTest extends TestCase
 
         $this->assertNull($user->fresh()->vip_until, 'Hapus transaksi berbayar harus ikut mencabut VIP');
         $this->assertDatabaseMissing('transactions', ['id' => $transaction->id]);
+        $this->assertDatabaseMissing('payment_approvals', ['transaction_id' => $transaction->id]);
+        $this->assertDatabaseMissing('payment_locks', ['transaction_id' => $transaction->id]);
     }
 
     /* ====================================================================

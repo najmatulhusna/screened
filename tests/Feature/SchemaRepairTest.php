@@ -54,4 +54,19 @@ class SchemaRepairTest extends TestCase
         );
         $this->assertDatabaseHas('migrations', ['migration' => '2026_11_05_000001_watchlists']);
     }
+
+    /**
+     * Migration perbaikan FK (1451 "Cannot delete or update a parent row")
+     * harus aman dijalankan di driver non-MySQL (no-op) dan tidak melempar error.
+     */
+    public function test_fk_cascade_repair_migration_runs_safely(): void
+    {
+        $migration = include database_path('migrations/2026_12_16_000002_cascade_fk_transaksi.php');
+
+        $migration->up();   // SQLite -> early return (but no exception)
+        $migration->up();   // idempoten: boleh dipanggil berulang
+
+        $this->assertTrue(Schema::hasTable('payment_approvals'));
+        $this->assertTrue(Schema::hasTable('payment_locks'));
+    }
 }

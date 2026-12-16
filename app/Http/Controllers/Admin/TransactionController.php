@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\PaymentApproval;
+use App\Models\PaymentLock;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\VipPackage;
 use App\Services\PaymentNotifier;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class TransactionController extends Controller
 {
@@ -212,22 +214,31 @@ class TransactionController extends Controller
         $transaction = Transaction::findOrFail($id);
         $user = User::find($transaction->users_id);
 
-        $revoked = false;
-        $previousUntil = null;
-        if ($transaction->isPaid() && $user && $user->isVip()) {
-            $previousUntil = $user->vip_until->format('d M Y H:i');
-            $user->vip_until = null;   // cabut VIP user
+        // Catat dulu masa aktif VIP sebelum dicabut (untuk pesan notifikasi).
+        $wasVip = $transaction->isPaid() && $user && $user->isVip();
+        $previousUntil = $wasVip ? $user->vip_until->format('d M Y H:i') : null;
+
+        // Hapus transaksi + anaknya dalam satu transaksi DB.
+        // DB produksi lama: FK payment_approvals/payment_locks mungkin belum
+        // ON DELETE CASCADE -> baris anak dihapus manual supaya tidak error 1451.
+        DB::transaction(function () use ($transaction) {
+            PaymentApproval::where('transaction_id', $transaction->id)->delete();
+            PaymentLock::where('transaction_id', $transaction->id)->delete();
+
+            $transaction->delete();
+        });
+
+        // Cabut VIP user setelah transaksi berhasil dihapus.
+        if ($wasVip) {
+            $user->vip_until = null;
             $user->save();
-            $revoked = true;
-        }
-
-        $transaction->delete();
-
-        $message = 'Transaksi ' . $transaction->midtrans_order_id . ' dihapus.';
-        if ($revoked) {
-            $message .= ' Status VIP ' . $user->username . ' ikut dicabut — user tidak lagi VIP.';
 
             PaymentNotifier::vipRevoked($user->fresh(), $previousUntil, $this->actorName());
+        }
+
+        $message = 'Transaksi ' . $transaction->midtrans_order_id . ' dihapus.';
+        if ($wasVip) {
+            $message .= ' Status VIP ' . $user->username . ' ikut dicabut — user tidak lagi VIP.';
         }
 
         return back()->with('success', $message);
