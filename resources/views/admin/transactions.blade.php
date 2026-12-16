@@ -164,7 +164,7 @@
     {{-- ============ NOTIFIKASI TELEGRAM USER (Chat ID diisi & diverifikasi admin) ============ --}}
     <div class="card shadow-sm mb-4">
         <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <h3 class="card-title h6 mb-0"><i class="bi bi-telegram"></i> Notifikasi Telegram User</h3>
+            <h3 class="card-title h6 mb-0"><i class="bi bi-telegram"></i> Notifikasi Telegram User &amp; Status VIP</h3>
             <input type="search" id="tgSearch" class="form-control form-control-sm" style="max-width: 260px;"
                 placeholder="Cari username / email / chat id">
         </div>
@@ -173,6 +173,7 @@
                 Chat ID diisi dan ditandai <b>terverifikasi oleh admin</b>. Notifikasi pembayaran pribadi
                 (berhasil / pending / diperiksa / disetujui / ditolak) hanya dikirim ke user yang chat ID-nya
                 sudah terisi &amp; terverifikasi. Kosongkan kolom untuk berhenti mengirim.
+                Tombol <b>Cabut</b> menghapus masa aktif VIP user secara langsung (transaksi tetap tersimpan).
             </p>
 
             <div class="table-responsive" style="max-height: 340px; overflow: auto;">
@@ -183,6 +184,7 @@
                             <th>Email</th>
                             <th>Chat ID</th>
                             <th>Status</th>
+                            <th>VIP</th>
                             <th style="width: 300px;">Atur Chat ID</th>
                         </tr>
                     </thead>
@@ -201,6 +203,30 @@
                                         <span class="badge text-bg-secondary">Belum diisi</span>
                                     @endif
                                 </td>
+                                <td class="text-nowrap">
+                                    @if($tgUser->isVip())
+                                        <span class="badge text-bg-primary" title="Masa aktif VIP">
+                                            <i class="bi bi-crown"></i> s/d {{ $tgUser->vip_until->format('d M Y') }}
+                                        </span>
+                                        <form method="POST" action="{{ route('admin.users.revokeVip', $tgUser->id) }}" class="d-inline">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-danger"
+                                                data-confirm
+                                                data-title="Cabut VIP {{ $tgUser->username }}?"
+                                                data-text="Masa aktif VIP user ini akan dihapus sehingga ia langsung non-VIP. Transaksi tetap tersimpan sebagai riwayat."
+                                                data-submit="Ya, Cabut VIP">
+                                                <i class="bi bi-person-x"></i> Cabut
+                                            </button>
+                                        </form>
+                                    @elseif($tgUser->vip_until)
+                                        <span class="badge text-bg-secondary" title="VIP sudah berakhir">
+                                            habis {{ $tgUser->vip_until->format('d M Y') }}
+                                        </span>
+                                    @else
+                                        <span class="badge text-bg-light text-body-secondary">Bukan VIP</span>
+                                    @endif
+                                </td>
                                 <td>
                                     <form method="POST" action="{{ route('admin.users.telegram', $tgUser->id) }}" class="d-flex gap-1">
                                         @csrf
@@ -215,7 +241,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="text-center text-body-secondary py-3">Belum ada user terdaftar.</td>
+                                <td colspan="6" class="text-center text-body-secondary py-3">Belum ada user terdaftar.</td>
                             </tr>
                         @endforelse
                     </tbody>

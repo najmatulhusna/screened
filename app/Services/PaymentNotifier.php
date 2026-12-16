@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Admin;
 use App\Models\Transaction;
+use App\Models\User;
 use App\Notifications\AdminPaymentNotification;
 use App\Notifications\VipPaymentNotification;
 use Illuminate\Support\Facades\Http;
@@ -102,6 +103,41 @@ class PaymentNotifier
             .'Keterangan user: '.self::e($message)."\n\n"
             .'Periksa di dashboard admin: '.route('admin.transactions'),
             config('services.telegram.thread_issue')
+        );
+    }
+
+    /**
+     * Admin mencabut VIP user (tanpa menghapus transaksi) -> bell admin +
+     * pesan Telegram topik payment (thread_payment).
+     */
+    public static function vipRevoked(User $user, ?string $previousUntil, string $adminName): void
+    {
+        $detail = 'VIP '.$user->username.' dicabut oleh '.$adminName
+            .($previousUntil ? ' (berlaku s/d '.$previousUntil.')' : '').'.';
+
+        try {
+            foreach (Admin::all() as $admin) {
+                $admin->notify(new AdminPaymentNotification([
+                    'title' => 'VIP dicabut',
+                    'body' => $detail,
+                    'level' => 'warning',
+                    'url' => route('admin.transactions'),
+                ]));
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Notif web admin gagal: '.$e->getMessage());
+        }
+
+        self::telegram(
+            config('services.telegram.chat_id'),
+            "✂️ <b>VIP DICABUT ADMIN</b>\n\n"
+            .'User: '.self::e($user->name ?: $user->username).' ('.self::e($user->username).")\n"
+            .'Email: '.self::e($user->email)."\n"
+            .'Berlaku s/d: '.self::e($previousUntil ?: '-')."\n"
+            .'Dicabut oleh: '.self::e($adminName)."\n"
+            .'Status sekarang: '.($user->isVip() ? 'VIP' : 'Bukan VIP')."\n\n"
+            .'Periksa di dashboard admin: '.route('admin.transactions'),
+            config('services.telegram.thread_payment')
         );
     }
 

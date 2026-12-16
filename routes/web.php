@@ -98,6 +98,9 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
         ->whereNumber('id')->name('payments.review');
     Route::post('/users/{id}/telegram', [PaymentApprovalController::class, 'updateTelegram'])
         ->whereNumber('id')->name('users.telegram');
+    // Cabut VIP user (vip_until -> null) tanpa menghapus transaksinya
+    Route::delete('/users/{id}/vip', [TransactionController::class, 'revokeVip'])
+        ->whereNumber('id')->name('users.revokeVip');
 
     // Notifikasi website admin (database notification)
     Route::get('/notifications/{id}/read', [NotificationController::class, 'adminRead'])

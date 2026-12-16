@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin;
 use App\Models\PaymentApproval;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\VipPackage;
+use App\Services\PaymentNotifier;
 use Illuminate\Http\Request;
 
 class TransactionController extends Controller
@@ -31,7 +33,7 @@ class TransactionController extends Controller
             'stats' => $stats,
             'packages' => VipPackage::latest()->get(),
             'users' => User::orderBy('username')
-                ->get(['id', 'username', 'email', 'telegram_chat_id', 'telegram_verified_at']),
+                ->get(['id', 'username', 'name', 'email', 'vip_until', 'telegram_chat_id', 'telegram_verified_at']),
         ]);
     }
 
@@ -211,7 +213,9 @@ class TransactionController extends Controller
         $user = User::find($transaction->users_id);
 
         $revoked = false;
+        $previousUntil = null;
         if ($transaction->isPaid() && $user && $user->isVip()) {
+            $previousUntil = $user->vip_until->format('d M Y H:i');
             $user->vip_until = null;   // cabut VIP user
             $user->save();
             $revoked = true;
@@ -222,8 +226,42 @@ class TransactionController extends Controller
         $message = 'Transaksi ' . $transaction->midtrans_order_id . ' dihapus.';
         if ($revoked) {
             $message .= ' Status VIP ' . $user->username . ' ikut dicabut — user tidak lagi VIP.';
+
+            PaymentNotifier::vipRevoked($user->fresh(), $previousUntil, $this->actorName());
         }
 
         return back()->with('success', $message);
+    }
+
+    /**
+     * Cabut VIP seorang user TANPA menghapus transaksinya (riwayat pembayaran
+     * tetap tersimpan). `users.vip_until` di-set null -> user langsung non-VIP,
+     * lalu bell admin + pesan Telegram topik payment dikirim otomatis.
+     */
+    public function revokeVip($id)
+    {
+        $user = User::findOrFail($id);
+
+        if (! $user->isVip()) {
+            return back()->with('error', 'User ' . $user->username . ' bukan VIP aktif — tidak ada yang dicabut.');
+        }
+
+        $previousUntil = $user->vip_until->format('d M Y H:i');
+
+        $user->vip_until = null;
+        $user->save();
+
+        PaymentNotifier::vipRevoked($user->fresh(), $previousUntil, $this->actorName());
+
+        return back()->with(
+            'success',
+            'VIP ' . $user->username . ' dicabut (berlaku s/d ' . $previousUntil . ') — user tidak lagi VIP.'
+        );
+    }
+
+    /** Nama admin yang sedang login (untuk pesan notifikasi). */
+    private function actorName(): string
+    {
+        return Admin::find(session('admin_id'))?->username ?: 'Admin';
     }
 }

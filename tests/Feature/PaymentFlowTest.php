@@ -690,6 +690,72 @@ class PaymentFlowTest extends TestCase
     }
 
     /* ====================================================================
+     |  Cabut VIP oleh admin (vip_until -> null, transaksi tetap tersimpan)
+     * ================================================================= */
+
+    public function test_admin_revoke_vip_clears_user_and_notifies_payment_thread(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser(['vip_until' => now()->addDays(10)]);
+        $transaction = $this->makeTransaction($user, ['status' => Transaction::STATUS_SUCCESS]);
+
+        $this->assertTrue($user->isVip());
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->delete('/admin/users/'.$user->id.'/vip')
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        // VIP user hilang, riwayat transaksi tetap ada
+        $this->assertNull($user->fresh()->vip_until, 'vip_until harus null setelah dicabut admin');
+        $this->assertDatabaseHas('transactions', ['id' => $transaction->id]);
+
+        // bell website admin
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_type' => Admin::class,
+            'notifiable_id' => $admin->id,
+            'type' => AdminPaymentNotification::class,
+        ]);
+
+        // Telegram ke topik payment, tidak pernah ke topik error
+        $threads = Http::recorded()
+            ->map(fn ($pair) => (int) ($pair[0]['message_thread_id'] ?? 0))
+            ->all();
+
+        $this->assertContains((int) config('services.telegram.thread_payment'), $threads);
+        $this->assertNotContains((int) config('services.telegram.thread_error'), $threads);
+    }
+
+    public function test_revoke_vip_is_rejected_when_user_is_not_vip(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser(); // tanpa vip_until
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->delete('/admin/users/'.$user->id.'/vip')
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertNull($user->fresh()->vip_until);
+        $this->assertSame(0, Http::recorded()->count(), 'Tidak boleh ada notifikasi terkirim');
+    }
+
+    public function test_deleting_paid_transaction_still_revokes_vip(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser(['vip_until' => now()->addDays(5)]);
+        $transaction = $this->makeTransaction($user, ['status' => Transaction::STATUS_SUCCESS]);
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->delete('/admin/transactions/'.$transaction->id)
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertNull($user->fresh()->vip_until, 'Hapus transaksi berbayar harus ikut mencabut VIP');
+        $this->assertDatabaseMissing('transactions', ['id' => $transaction->id]);
+    }
+
+    /* ====================================================================
      |  HELPERS
      * ================================================================= */
 
