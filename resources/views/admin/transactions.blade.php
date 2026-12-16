@@ -189,7 +189,6 @@
                         <tr>
                             <th style="width: 50px;">No</th>
                             <th>User</th>
-                            <th>Tipe</th>
                             <th>Harga</th>
                             <th>Berlaku</th>
                             <th>Status</th>
@@ -542,7 +541,7 @@
                     d.approval = approvalFilterEl.value || '';
                 }
             },
-            order: [[9, 'desc']],
+            order: [[8, 'desc']],
             columns: [
                 { data: null, orderable: false, searchable: false, defaultContent: '' },
                 {
@@ -560,7 +559,6 @@
                         return html;
                     }
                 },
-                { data: 'type', orderable: false, render: function (d) { return '<span class="badge text-bg-dark">' + esc(d) + '</span>'; } },
                 { data: 'amount', render: function (d) { return rp(d); } },
                 {
                     data: 'duration_days',

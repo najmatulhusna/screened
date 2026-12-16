@@ -93,7 +93,6 @@ class TransactionController extends Controller
                 'email' => $user?->email ?? '-',
                 'user_name' => $user?->name ?? '-',
                 'vip_until' => $user?->isVip() ? $user->vip_until->format('d M Y H:i') : null,
-                'type' => strtoupper($transaction->type),
                 'amount' => (float) $transaction->amount,
                 'duration_days' => $transaction->duration_days,
                 'status' => $transaction->status,
