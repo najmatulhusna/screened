@@ -30,7 +30,8 @@
 
         @auth
             @if(!empty($payState))
-                <div class="alert alert-{{ $payState['class'] }} mx-auto mb-4" style="max-width: 640px;">
+                <div class="alert alert-{{ $payState['class'] }} mx-auto mb-4 js-pay-status"
+                     data-order="{{ $payState['order_id'] }}" style="max-width: 640px;">
                     <div class="fw-semibold">
                         <i class="bi bi-receipt"></i> {{ $payState['label'] }}
                     </div>
@@ -244,4 +245,33 @@
             });
         })();
     </script>
+
+    {{-- User kembali dari halaman Midtrans: panel status dicek ulang ke server
+         sampai berubah, supaya "Menunggu pembayaran" tidak basi. --}}
+    @auth
+        @if(!empty($payState) && in_array($payState['code'], ['pending', 'waiting'], true))
+            <script>
+                (function () {
+                    var box = document.querySelector('.js-pay-status');
+                    if (!box || !box.dataset.order) return;
+
+                    var tries = 0;
+
+                    var tick = function () {
+                        fetch('{{ url('/payment/status') }}/' + encodeURIComponent(box.dataset.order), {
+                            headers: { 'Accept': 'application/json' }
+                        }).then(function (r) { return r.json(); }).then(function (d) {
+                            // status sudah berubah -> muat ulang agar panel & VIP tampil terbaru
+                            if (d.status && d.status !== 'pending') { location.reload(); return; }
+                            if (++tries < 10) setTimeout(tick, 2500);
+                        }).catch(function () {
+                            if (++tries < 10) setTimeout(tick, 4000);
+                        });
+                    };
+
+                    setTimeout(tick, 1500);
+                })();
+            </script>
+        @endif
+    @endauth
 @endpush

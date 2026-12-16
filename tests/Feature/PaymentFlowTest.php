@@ -565,6 +565,85 @@ class PaymentFlowTest extends TestCase
     }
 
     /* ====================================================================
+     |  Finish URL Snap (harus ke aplikasi, bukan example.com)
+     * ================================================================= */
+
+    public function test_checkout_sends_finish_url_pointing_to_payment_done(): void
+    {
+        $this->fakeHttp([
+            'api.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
+                'token' => 'snap-token-test',
+                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-test',
+            ]),
+            'api.telegram.org/*' => Http::response(['ok' => true]),
+            '*' => Http::response([]),
+        ]);
+
+        $user = $this->makeUser();
+
+        $this->actingAs($user)->postJson('/checkout', [])->assertOk();
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), 'api.sandbox.midtrans.com/snap/v1/transactions')
+                && str_contains((string) ($request['callbacks']['finish'] ?? ''), '/payment/done')
+                && str_contains((string) ($request['callbacks']['error'] ?? ''), '/payment/done');
+        });
+    }
+
+    public function test_payment_done_verifies_status_to_midtrans_before_redirecting(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $this->fakeHttp([
+            'api.sandbox.midtrans.com/v2/*/status' => Http::response([
+                'transaction_status' => 'settlement',
+                'status_code' => '200',
+                'gross_amount' => (string) $transaction->amount,
+                'payment_type' => 'qris',
+            ]),
+            'api.telegram.org/*' => Http::response(['ok' => true]),
+            '*' => Http::response([]),
+        ]);
+
+        $this->actingAs($user)
+            ->withSession(['payment_return_url' => '/vip-page'])
+            ->get('/payment/done?order_id='.$transaction->midtrans_order_id
+                .'&status_code=200&transaction_status=settlement')
+            ->assertRedirect('/vip-page');
+
+        $transaction->refresh();
+        $user->refresh();
+
+        $this->assertSame(Transaction::STATUS_SUCCESS, $transaction->status);
+        $this->assertTrue($user->isVip(), 'Status diverifikasi Midtrans -> VIP aktif');
+    }
+
+    public function test_payment_done_ignores_forged_status_query(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        // Midtrans bilang masih pending -> query "settlement" dari URL harus diabaikan
+        $this->fakeHttp([
+            'api.sandbox.midtrans.com/v2/*/status' => Http::response([
+                'transaction_status' => 'pending',
+                'status_code' => '200',
+                'gross_amount' => (string) $transaction->amount,
+            ]),
+            '*' => Http::response([]),
+        ]);
+
+        $this->actingAs($user)
+            ->get('/payment/done?order_id='.$transaction->midtrans_order_id
+                .'&status_code=200&transaction_status=settlement')
+            ->assertRedirect('/');
+
+        $this->assertSame(Transaction::STATUS_PENDING, $transaction->refresh()->status);
+        $this->assertFalse($user->refresh()->isVip(), 'VIP tidak boleh aktif dari query palsu');
+    }
+
+    /* ====================================================================
      |  HELPERS
      * ================================================================= */
 

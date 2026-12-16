@@ -74,6 +74,13 @@ class MidtransService
                 'unit' => 'minutes',
                 'duration' => 30,
             ],
+            // Finish/error URL per transaksi: tanpa ini Snap memakai Finish URL
+            // dari dashboard (biasanya masih placeholder example.com), sehingga
+            // user berakhir di halaman example.com setelah bayar.
+            'callbacks' => [
+                'finish' => route('payment.done'),
+                'error' => route('payment.done'),
+            ],
         ];
 
         // Endpoint Snap Midtrans: /snap/v1/transactions (bukan /v1/transactions -> 404)

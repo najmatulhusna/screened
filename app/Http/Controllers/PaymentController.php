@@ -290,10 +290,44 @@ class PaymentController extends Controller
         return response()->json(['message' => 'OK']);
     }
 
-    /** Halaman return setelah pembayaran (fallback bila snap.js tidak dipakai). */
-    public function done()
+    /**
+     * Halaman return setelah pembayaran (Finish URL dari Snap).
+     *
+     * Query `order_id`/`transaction_status` yang ditempel Midtrans TIDAK dipercaya
+     * mentah-mentah (bisa dipalsukan user) -> status diverifikasi ulang ke API
+     * Midtrans, sama seperti endpoint polling, sebelum user dikembalikan.
+     */
+    public function done(Request $request)
     {
+        $orderId = $request->query('order_id');
+
+        if (is_string($orderId) && $orderId !== '' && auth()->check()) {
+            $transaction = Transaction::where('midtrans_order_id', $orderId)
+                ->where('users_id', auth()->id())
+                ->first();
+
+            if ($transaction && $transaction->status !== Transaction::STATUS_SUCCESS) {
+                try {
+                    $remote = app(MidtransService::class)->getStatus($orderId);
+
+                    if ($remote) {
+                        $this->applyMidtransStatus($transaction, $remote, 'redirect');
+                    }
+                } catch (\Throwable $e) {
+                    // status bisa menyusul lewat webhook/polling; jangan gagalkan redirect
+                    report($e);
+                }
+            }
+        }
+
         $returnUrl = session()->pull('payment_return_url', '/');
+
+        // hanya izinkan kembali ke halaman sendiri (cegah open redirect)
+        if (! is_string($returnUrl)
+            || ! (str_starts_with($returnUrl, url('/'))
+                || (str_starts_with($returnUrl, '/') && ! str_starts_with($returnUrl, '//')))) {
+            $returnUrl = '/';
+        }
 
         return redirect($returnUrl);
     }
