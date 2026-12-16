@@ -589,6 +589,13 @@
                 {
                     data: 'created_at',
                     render: function (d, type, row) {
+                        // Uruturut pakai ISO supaya benar secara kronologis —
+                        // format tampilan "16 Dec 2026 10:09" justru salah urut bila
+                        // di-sort sebagai teks ("9 Dec" dianggap lebih besar).
+                        if (type === 'sort' || type === 'type' || type === 'filter') {
+                            return row.created_at_sort || '';
+                        }
+
                         var html = '<small>' + esc(d || '-') + '</small>';
                         if (row.paid_at) {
                             html += '<br><small class="text-success">dibayar ' + esc(row.paid_at) + '</small>';

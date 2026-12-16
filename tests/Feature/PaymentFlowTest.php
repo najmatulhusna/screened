@@ -12,6 +12,7 @@ use App\Notifications\VipPaymentNotification;
 use App\Services\PaymentReviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -770,6 +771,55 @@ class PaymentFlowTest extends TestCase
         $this->assertDatabaseMissing('transactions', ['id' => $transaction->id]);
         $this->assertDatabaseMissing('payment_approvals', ['transaction_id' => $transaction->id]);
         $this->assertDatabaseMissing('payment_locks', ['transaction_id' => $transaction->id]);
+    }
+
+    /* ====================================================================
+     |  Urutan terbaru (data berlangganan + daftar notifikasi user)
+     * ================================================================= */
+
+    public function test_transactions_api_is_sorted_newest_first_with_sortable_key(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+
+        $older = $this->makeTransaction($user, ['midtrans_order_id' => 'VIP-OLDER']);
+        $newer = $this->makeTransaction($user, ['midtrans_order_id' => 'VIP-NEWER']);
+
+        // paksa created_at berbeda supaya urutannya jelas
+        DB::table('transactions')->where('id', $older->id)
+            ->update(['created_at' => now()->subDays(5)]);
+
+        $rows = $this->withSession(['admin_id' => $admin->id])
+            ->getJson('/admin/api/transactions')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertCount(2, $rows);
+        $this->assertSame($newer->id, $rows[0]['id'], 'Transaksi terbaru harus di paling atas');
+        $this->assertSame($older->id, $rows[1]['id']);
+
+        // kunci urut ISO (bukan format tampilan "d M Y H:i") agar DataTables
+        // mengurutkan secara kronologis, bukan secara alfabetis
+        foreach ($rows as $row) {
+            $this->assertNotEmpty($row['created_at_sort'] ?? null);
+            $parsed = \DateTimeImmutable::createFromFormat(\DateTimeInterface::ATOM, $row['created_at_sort']);
+            $this->assertNotFalse($parsed, 'created_at_sort harus berformat ISO8601/ATOM');
+        }
+    }
+
+    public function test_user_list_on_kelola_vip_page_is_sorted_newest_first(): void
+    {
+        $admin = $this->makeAdmin();
+        $this->makeUser();                        // user lama
+        $newest = $this->makeUser();              // user paling baru
+
+        $this->withSession(['admin_id' => $admin->id])
+            ->get('/admin/transactions')
+            ->assertOk()
+            ->assertViewHas('users', function ($users) use ($newest) {
+                return $users->first()->id === $newest->id
+                    && $users->last()->id !== $newest->id;
+            });
     }
 
     /* ====================================================================

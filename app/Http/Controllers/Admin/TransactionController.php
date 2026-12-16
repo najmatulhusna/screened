@@ -34,7 +34,7 @@ class TransactionController extends Controller
         return view('admin.transactions', [
             'stats' => $stats,
             'packages' => VipPackage::latest()->get(),
-            'users' => User::orderBy('username')
+            'users' => User::orderByDesc('id')   // user terbaru di atas
                 ->get(['id', 'username', 'name', 'email', 'vip_until', 'telegram_chat_id', 'telegram_verified_at']),
         ]);
     }
@@ -100,6 +100,8 @@ class TransactionController extends Controller
                 'payment_method' => $transaction->payment_method ?: '-',
                 'midtrans_order_id' => $transaction->midtrans_order_id ?: '-',
                 'created_at' => $transaction->created_at?->format('d M Y H:i'),
+                // kunci urut kronologis untuk DataTables (format tampilan tidak bisa diurutkan)
+                'created_at_sort' => $transaction->created_at?->toIso8601String(),
                 'paid_at' => $transaction->paid_at?->format('d M Y H:i'),
                 'expires_at' => $transaction->expires_at?->format('d M Y H:i'),
                 'approval_status' => $approval?->status ?? '',
