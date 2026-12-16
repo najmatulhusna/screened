@@ -644,6 +644,52 @@ class PaymentFlowTest extends TestCase
     }
 
     /* ====================================================================
+     |  Routing Telegram: topik payment vs laporan vs error
+     * ================================================================= */
+
+    public function test_payment_notification_is_sent_to_payment_thread(): void
+    {
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $this->postJson('/payment/callback', $this->signedPayload($transaction, 'settlement'))
+            ->assertOk();
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), 'api.telegram.org')
+                && (int) ($request['message_thread_id'] ?? 0)
+                    === (int) config('services.telegram.thread_payment');
+        });
+    }
+
+    public function test_issue_report_is_sent_to_laporan_thread_and_never_error_thread(): void
+    {
+        // topik laporan terpisah dari topik error website
+        config([
+            'services.telegram.thread_issue' => 131,
+            'services.telegram.thread_error' => 3,
+        ]);
+
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user);
+
+        $this->actingAs($user)->post('/payment/report', [
+            'order_id' => $transaction->midtrans_order_id,
+            'message' => 'Sudah transfer QRIS tapi VIP belum aktif',
+        ])->assertRedirect();
+
+        $threads = Http::recorded()
+            ->map(fn ($pair) => (int) ($pair[0]['message_thread_id'] ?? 0))
+            ->all();
+
+        $this->assertContains(131, $threads, 'Laporan pembayaran harus masuk topik laporan');
+        $this->assertNotContains(3, $threads, 'Laporan pembayaran tidak boleh masuk topik error');
+
+        // tetap masuk antrean verifikasi admin
+        $this->assertSame(1, PaymentApproval::where('transaction_id', $transaction->id)->count());
+    }
+
+    /* ====================================================================
      |  HELPERS
      * ================================================================= */
 

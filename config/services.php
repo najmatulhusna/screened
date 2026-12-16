@@ -38,12 +38,14 @@ return [
     'telegram' => [
         'token' => env('TELEGRAM_BOT_TOKEN'),
         'chat_id' => env('TELEGRAM_CHAT_ID'),
-        'thread_error' => env('TELEGRAM_THREAD_ERROR', 3),
-        'thread_review' => env('TELEGRAM_THREAD_REVIEW', 2),
-        'thread_payment' => env('TELEGRAM_THREAD_PAYMENT', 114),
-        // Topik khusus laporan user ("sudah bayar tapi VIP tidak aktif").
-        // Diisi nanti — selama kosong, pesan laporan masuk ke General.
-        'thread_issue' => env('TELEGRAM_THREAD_ISSUE'),
+        // Pakai "?: default" (bukan env default): env yang terisi string kosong
+        // tetap jatuh ke topik bawaan, jadi pesan tidak pernah nyasar ke General.
+        'thread_error' => env('TELEGRAM_THREAD_ERROR') ?: 3,
+        'thread_review' => env('TELEGRAM_THREAD_REVIEW') ?: 2,
+        'thread_payment' => env('TELEGRAM_THREAD_PAYMENT') ?: 114,
+        // Topik laporan user ("sudah bayar tapi VIP tidak aktif") — dipisah dari
+        // thread_error supaya laporan pembayaran tidak tercampur error website.
+        'thread_issue' => env('TELEGRAM_THREAD_ISSUE') ?: 131,
     ],
 
     'midtrans' => [

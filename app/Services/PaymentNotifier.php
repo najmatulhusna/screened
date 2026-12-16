@@ -85,10 +85,12 @@ class PaymentNotifier
     {
         $detail = 'LAPORAN USER: '.$message;
 
-        self::admin($tx, 'Laporan masalah pembayaran', 'Dilaporkan user', $detail, 'warning');
+        // Bell website admin saja; pesan Telegram dikirim terpisah ke topik
+        // LAPORAN (thread_issue) supaya tidak tercampur topik payment/error.
+        self::bell($tx, 'Laporan masalah pembayaran', $detail, 'warning');
         self::userWeb($tx, 'Laporan kamu diterima', 'Terima kasih. Admin akan memeriksa pembayaranmu.', 'info');
 
-        // Pesan terpisah untuk topik "laporan" (thread diisi lewat TELEGRAM_THREAD_ISSUE).
+        // Pesan khusus topik "laporan" (TELEGRAM_THREAD_ISSUE).
         self::telegram(
             config('services.telegram.chat_id'),
             "📮 <b>LAPORAN MASALAH PEMBAYARAN</b>\n\n"
@@ -179,7 +181,7 @@ class PaymentNotifier
     }
 
     /**
-     * Web (semua admin) + Telegram grup admin.
+     * Bell website admin + Telegram grup admin (topik payment).
      * Judul status selalu ikut dalam pesan Telegram supaya mudah dipindai.
      */
     private static function admin(
@@ -189,6 +191,29 @@ class PaymentNotifier
         string $detail,
         string $level = 'info'
     ): void {
+        $text = "🔔 <b>SCREENED PAYMENT NOTIFICATION</b>\n"
+            .'<b>'.mb_strtoupper($title).'</b>'."\n\n"
+            .'Pembayar: '.self::e(self::who($tx))."\n"
+            .'Email: '.self::e($tx->user?->email)."\n"
+            .'Order ID: '.self::e($tx->midtrans_order_id)."\n"
+            .'Nominal: Rp '.number_format((float) $tx->amount, 0, ',', '.')."\n"
+            .'Paket: '.self::pkg($tx)."\n"
+            .'Status: '.self::e($statusLabel)."\n"
+            .'Keterangan: '.self::e($detail)."\n\n"
+            .'Silakan periksa transaksi melalui dashboard admin.';
+
+        self::bell($tx, $title, $detail, $level);
+
+        self::telegram(
+            config('services.telegram.chat_id'),
+            $text,
+            config('services.telegram.thread_payment')
+        );
+    }
+
+    /** Bell website admin saja (tanpa pesan Telegram). */
+    private static function bell(Transaction $tx, string $title, string $detail, string $level = 'info'): void
+    {
         $body = $tx->midtrans_order_id.' • Rp '.number_format((float) $tx->amount, 0, ',', '.')
             .' • '.self::who($tx).' — '.$detail;
 
@@ -206,23 +231,6 @@ class PaymentNotifier
         } catch (\Throwable $e) {
             Log::warning('Notif web admin gagal: '.$e->getMessage());
         }
-
-        $text = "🔔 <b>SCREENED PAYMENT NOTIFICATION</b>\n"
-            .'<b>'.mb_strtoupper($title).'</b>'."\n\n"
-            .'Pembayar: '.self::e(self::who($tx))."\n"
-            .'Email: '.self::e($tx->user?->email)."\n"
-            .'Order ID: '.self::e($tx->midtrans_order_id)."\n"
-            .'Nominal: Rp '.number_format((float) $tx->amount, 0, ',', '.')."\n"
-            .'Paket: '.self::pkg($tx)."\n"
-            .'Status: '.self::e($statusLabel)."\n"
-            .'Keterangan: '.self::e($detail)."\n\n"
-            .'Silakan periksa transaksi melalui dashboard admin.';
-
-        self::telegram(
-            config('services.telegram.chat_id'),
-            $text,
-            config('services.telegram.thread_payment')
-        );
     }
 
     private static function userWeb(Transaction $tx, string $title, string $body, string $level = 'info'): void

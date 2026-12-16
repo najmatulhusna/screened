@@ -15,6 +15,9 @@ env:
   CACHE_STORE: database
   QUEUE_CONNECTION: sync
   LOG_CHANNEL: stderr
+  # Jalankan migration yang belum jalan saat aplikasi menerima request
+  # (Wasmer tidak punya langkah artisan saat deploy).
+  AUTO_MIGRATE: "true"
 
 capabilities:
   database:

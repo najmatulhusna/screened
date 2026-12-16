@@ -56,6 +56,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Auto Migrate
+    |--------------------------------------------------------------------------
+    |
+    | Dinyalakan (AUTO_MIGRATE=true) di host yang tidak punya langkah artisan
+    | saat deploy, supaya migration yang belum jalan dijalankan otomatis saat
+    | aplikasi menerima request. Default mati agar aman di lokal & testing.
+    |
+    */
+
+    'auto_migrate' => (bool) env('AUTO_MIGRATE', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |
