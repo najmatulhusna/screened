@@ -29,7 +29,9 @@
         @endauth
 
         @auth
-            @if(!empty($payState))
+            {{-- Status SUKSES tidak ditampilkan (user cukup lihat badge VIP di atas);
+                 panel ini hanya untuk masalah: pending / diperiksa / ditolak / gagal. --}}
+            @if(!empty($payState) && ($payState['code'] ?? '') !== 'active')
                 <div class="alert alert-{{ $payState['class'] }} mx-auto mb-4 js-pay-status"
                      data-order="{{ $payState['order_id'] }}" style="max-width: 640px;">
                     <div class="fw-semibold">

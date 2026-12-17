@@ -11,7 +11,6 @@ return new class extends Migration
      */
     public function up(): void
     {
-        // Tabel sudah ada di database produksi (dibuat manual) -> no-op supaya aman.
         if (Schema::hasTable('payment_approvals')) {
             return;
         }
@@ -25,7 +24,6 @@ return new class extends Migration
                     ->nullable()
                     ->constrained('admin')
                     ->nullOnDelete();
-            // Kolom "status" (bukan approval_status) — sesuai model & DB yang sudah ada.
             $table->string('status', 20)->default('pending');
             $table->string('source', 30)->default('system');
 

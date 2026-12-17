@@ -823,6 +823,32 @@ class PaymentFlowTest extends TestCase
     }
 
     /* ====================================================================
+     |  Panel status halaman /vip: sukses tidak ditampilkan, masalah tetap
+     * ================================================================= */
+
+    public function test_vip_page_shows_no_success_banner_after_payment(): void
+    {
+        $user = $this->makeUser(['vip_until' => now()->addDays(30)]);
+        $this->makeTransaction($user, ['status' => Transaction::STATUS_SUCCESS]);
+
+        $this->actingAs($user)->get('/vip')
+            ->assertOk()
+            ->assertDontSee('Pembayaran berhasil — VIP berhasil diaktifkan')
+            ->assertDontSee('Pembayaran terverifikasi dan masa aktif VIP sudah ditambahkan.');
+    }
+
+    public function test_vip_page_still_shows_problem_panel_with_report_form(): void
+    {
+        $user = $this->makeUser();
+        $this->makeTransaction($user, ['status' => Transaction::STATUS_PENDING]);
+
+        $this->actingAs($user)->get('/vip')
+            ->assertOk()
+            ->assertSee('Menunggu pembayaran')
+            ->assertSee('Laporkan ke Admin');
+    }
+
+    /* ====================================================================
      |  HELPERS
      * ================================================================= */
 

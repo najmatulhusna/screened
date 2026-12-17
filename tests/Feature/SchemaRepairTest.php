@@ -26,7 +26,7 @@ class SchemaRepairTest extends TestCase
 
         $this->assertFalse(Schema::hasColumn('users', 'telegram_chat_id'));
 
-        $migration = include database_path('migrations/2026_12_16_000001_perbaikan_skema_lama.php');
+        $migration = include database_path('migrations/2026_12_16_000003_perbaikan_skema_dan_fk.php');
         $migration->up();
 
         $this->assertTrue(Schema::hasColumn('users', 'telegram_chat_id'));
@@ -56,12 +56,12 @@ class SchemaRepairTest extends TestCase
     }
 
     /**
-     * Migration perbaikan FK (1451 "Cannot delete or update a parent row")
-     * harus aman dijalankan di driver non-MySQL (no-op) dan tidak melempar error.
+     * Bagian FK migration gabungan (1451 "Cannot delete or update a parent row")
+     * harus aman dijalankan di driver non-MySQL (no-op) dan idempoten.
      */
     public function test_fk_cascade_repair_migration_runs_safely(): void
     {
-        $migration = include database_path('migrations/2026_12_16_000002_cascade_fk_transaksi.php');
+        $migration = include database_path('migrations/2026_12_16_000003_perbaikan_skema_dan_fk.php');
 
         $migration->up();   // SQLite -> early return (but no exception)
         $migration->up();   // idempoten: boleh dipanggil berulang

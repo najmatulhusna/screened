@@ -8,8 +8,6 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Tabel ini sudah ada di database produksi (dibuat manual), jadi aman
-        // dijalankan berkali-kali pada DB lama.
         if (Schema::hasTable('payment_locks')) {
             return;
         }
