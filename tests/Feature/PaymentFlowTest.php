@@ -798,8 +798,8 @@ class PaymentFlowTest extends TestCase
         $this->assertSame($newer->id, $rows[0]['id'], 'Transaksi terbaru harus di paling atas');
         $this->assertSame($older->id, $rows[1]['id']);
 
-        // kunci urut ISO (bukan format tampilan "d M Y H:i") agar DataTables
-        // mengurutkan secara kronologis, bukan secara alfabetis
+        // kunci urut ISO (bukan format tampilan "d M Y H:i") supaya urutan
+        // kronologis benar, bukan alfabetis ("9 Dec" dianggap lebih besar)
         foreach ($rows as $row) {
             $this->assertNotEmpty($row['created_at_sort'] ?? null);
             $parsed = \DateTimeImmutable::createFromFormat(\DateTimeInterface::ATOM, $row['created_at_sort']);
@@ -910,6 +910,48 @@ class PaymentFlowTest extends TestCase
         $this->assertSame(1, substr_count($html, 'dropdown-item px-4 fw-semibold'));
         $this->assertGreaterThanOrEqual(2, substr_count($html, 'dropdown-item px-4'));
         $this->assertStringContainsString('dropdown-item text-center px-4', $html);
+    }
+
+    /* ====================================================================
+     |  Data Berlangganan & Transaksi: kartu ala notifikasi Telegram
+     * ================================================================= */
+
+    public function test_transactions_shown_as_telegram_style_cards_without_datatables(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+        $transaction = $this->makeTransaction($user, ['status' => Transaction::STATUS_SUCCESS]);
+
+        $html = $this->withSession(['admin_id' => $admin->id])
+            ->get('/admin/transactions')
+            ->assertOk()
+            ->getContent();
+
+        // wadah kartu + kontrolnya ada
+        $this->assertStringContainsString('id="txFeed"', $html);
+        $this->assertStringContainsString('Data Berlangganan &amp; Transaksi', $html);
+        $this->assertStringContainsString('id="txSearch"', $html);
+        $this->assertStringContainsString('id="txSort"', $html);
+        $this->assertStringContainsString('id="txPager"', $html);
+
+        // gaya bubble ala Telegram terpasang
+        $this->assertStringContainsString('.tx-feed .tx-bubble', $html);
+        $this->assertStringContainsString('.tx-feed .tx-avatar', $html);
+
+        // tabel DataTables & jQuery sudah tidak dipakai
+        $this->assertStringNotContainsString('id="txTable"', $html);
+        $this->assertStringNotContainsString('jquery.dataTables', $html);
+        $this->assertStringNotContainsString('code.jquery.com', $html);
+
+        // API tetap menyediakan baris + tombol aksi untuk tiap kartu
+        $row = $this->withSession(['admin_id' => $admin->id])
+            ->getJson('/admin/api/transactions')
+            ->assertOk()
+            ->json('data')[0];
+
+        $this->assertSame($transaction->id, $row['id']);
+        $this->assertStringContainsString('js-detail', $row['action']);
+        $this->assertNotEmpty($row['created_at_sort']);
     }
 
     /* ====================================================================

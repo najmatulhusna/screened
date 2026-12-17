@@ -161,45 +161,43 @@
         </div>
     </div>
 
-    {{-- ============ DATA BERLANGGANAN & TRANSAKSI (AJAX DataTables) ============ --}}
+    {{-- ============ DATA BERLANGGANAN & TRANSAKSI (kartu ala notifikasi Telegram) ============ --}}
     <div class="card shadow-sm mb-4">
-        <div class="card-header py-2">
-            <h3 class="card-title h6 mb-0"><i class="bi bi-people"></i> Data Berlangganan &amp; Transaksi</h3>
-            <div class="card-tools d-flex gap-2">
-                <select id="txApprovalFilter" class="form-select form-select-sm" style="width: 190px;">
-                    <option value="">Semua Approval</option>
-                    <option value="pending">Menunggu Verifikasi</option>
-                    <option value="approved">Disetujui</option>
-                    <option value="rejected">Ditolak</option>
-                    <option value="none">Tanpa Approval</option>
-                </select>
-                <select id="txStatusFilter" class="form-select form-select-sm" style="width: 140px;">
-                    <option value="">Semua Status</option>
-                    @foreach(['pending', 'success', 'failed', 'expired'] as $statusOption)
-                        <option value="{{ $statusOption }}">{{ ucfirst($statusOption) }}</option>
-                    @endforeach
-                </select>
-            </div>
+        <div class="card-header py-2 d-flex flex-wrap align-items-center gap-2">
+            <h3 class="card-title h6 mb-0 me-auto"><i class="bi bi-telegram"></i> Data Berlangganan &amp; Transaksi</h3>
+            <input type="search" id="txSearch" class="form-control form-control-sm" style="max-width: 190px;"
+                placeholder="Cari user / order ID">
+            <select id="txApprovalFilter" class="form-select form-select-sm" style="max-width: 190px;">
+                <option value="">Semua Approval</option>
+                <option value="pending">Menunggu Verifikasi</option>
+                <option value="approved">Disetujui</option>
+                <option value="rejected">Ditolak</option>
+                <option value="none">Tanpa Approval</option>
+            </select>
+            <select id="txStatusFilter" class="form-select form-select-sm" style="max-width: 150px;">
+                <option value="">Semua Status</option>
+                @foreach(['pending', 'success', 'failed', 'expired'] as $statusOption)
+                    <option value="{{ $statusOption }}">{{ ucfirst($statusOption) }}</option>
+                @endforeach
+            </select>
+            <select id="txSort" class="form-select form-select-sm" style="max-width: 165px;" aria-label="Urutkan transaksi">
+                <option value="newest">Terbaru dulu</option>
+                <option value="oldest">Terlama dulu</option>
+                <option value="amount">Nominal terbesar</option>
+            </select>
         </div>
 
         <div class="card-body">
-            <div class="table-responsive">
-                <table id="txTable" class="table table-striped table-hover align-middle w-100">
-                    <thead>
-                        <tr>
-                            <th style="width: 50px;">No</th>
-                            <th>User</th>
-                            <th>Harga</th>
-                            <th>Berlaku</th>
-                            <th>Status</th>
-                            <th>Approval</th>
-                            <th>Metode</th>
-                            <th>Order ID</th>
-                            <th>Dibuat</th>
-                            <th style="width: 240px;">Aksi</th>
-                        </tr>
-                    </thead>
-                </table>
+            {{-- Daftar kartu: satu transaksi = satu bubble pesan ala Telegram --}}
+            <div id="txFeed" class="tx-feed d-flex flex-column gap-3" aria-live="polite">
+                <div class="text-center text-body-secondary py-4">
+                    <span class="spinner-border spinner-border-sm me-2" role="status"></span>Memuat transaksi…
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-2 border-top">
+                <small class="text-body-secondary" id="txInfo">Memuat data…</small>
+                <nav class="d-flex align-items-center gap-1" id="txPager" aria-label="Halaman transaksi"></nav>
             </div>
         </div>
     </div>
@@ -489,25 +487,128 @@
     </div>
 </div>
 
-<link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/jquery.dataTables.min.css">
 <style>
-    .dataTables_wrapper { width: 100% !important; }
-    table.dataTable thead th.sorting,
-    table.dataTable thead th.sorting_asc,
-    table.dataTable thead th.sorting_desc {
-        background-image: none !important;
+    /* ====================================================================
+     |  Kartu transaksi ala notifikasi Telegram
+     * ================================================================= */
+    .tx-feed .tx-msg {
+        display: flex;
+        gap: .75rem;
+        align-items: flex-start;
     }
-    #txTable td:last-child form { display: inline; }
-    #txTable td:last-child .btn {
-        padding: .25rem .5rem;
-        font-size: .75rem;
-        line-height: 1.2;
+
+    .tx-feed .tx-avatar {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+        font-weight: 600;
+        font-size: .95rem;
+        color: #fff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, .15);
+    }
+
+    .tx-feed .tx-bubble {
+        flex: 1 1 auto;
+        min-width: 0;
+        background: var(--bs-body-bg);
+        border: 1px solid var(--bs-border-color);
+        border-radius: 4px 16px 16px 16px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+        padding: .6rem .85rem .6rem;
+    }
+
+    .tx-feed .tx-head {
+        display: flex;
+        justify-content: space-between;
+        gap: .75rem;
+        align-items: baseline;
+    }
+
+    .tx-feed .tx-title {
+        font-weight: 600;
+        font-size: .9rem;
+    }
+
+    .tx-feed .tx-time {
+        font-size: .7rem;
+        color: var(--bs-secondary-color);
+        white-space: nowrap;
+    }
+
+    .tx-feed .tx-check {
+        color: var(--bs-success);
+        font-weight: 600;
+        letter-spacing: -2px;
+    }
+
+    .tx-feed .tx-lines {
+        display: grid;
+        grid-template-columns: 5.75rem 1fr;
+        gap: .15rem .6rem;
+        font-size: .82rem;
+        margin-top: .35rem;
+        word-break: break-word;
+    }
+
+    .tx-feed .tx-k {
+        color: var(--bs-secondary-color);
+    }
+
+    .tx-feed .tx-note {
+        grid-column: 1 / -1;
+        font-style: italic;
+        color: var(--bs-secondary-color);
+    }
+
+    .tx-feed .tx-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .35rem;
+        margin-top: .6rem;
+        padding-top: .5rem;
+        border-top: 1px dashed var(--bs-border-color);
+    }
+
+    .tx-feed .tx-actions form {
+        display: inline;
+    }
+
+    .tx-feed .tx-actions .btn {
+        border-radius: 8px;
+        font-size: .74rem;
+        padding: .25rem .65rem;
+    }
+
+    @media (max-width: 575.98px) {
+        .tx-feed .tx-avatar { display: none; }
+        .tx-feed .tx-lines { grid-template-columns: 5rem 1fr; }
     }
 </style>
-<script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
-<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
 <script>
     (function () {
+        var feed = document.getElementById('txFeed');
+        var infoEl = document.getElementById('txInfo');
+        var pagerEl = document.getElementById('txPager');
+        var statusFilterEl = document.getElementById('txStatusFilter');
+        var approvalFilterEl = document.getElementById('txApprovalFilter');
+        var searchEl = document.getElementById('txSearch');
+        var sortEl = document.getElementById('txSort');
+
+        var statusColor = { success: 'success', pending: 'warning', failed: 'danger', expired: 'secondary' };
+        var approvalColor = { pending: 'warning', approved: 'success', rejected: 'danger' };
+        var avatarColors = ['bg-primary', 'bg-success', 'bg-danger', 'bg-info', 'bg-warning', 'bg-secondary', 'bg-dark'];
+
+        var rows = [];
+        var page = 1;
+        var pageSize = 10;
+        var requestSeq = 0;
+
+        var rejectUrlTpl = @json(route('admin.payments.reject', ['id' => '__TXID__']));
+        var apiTxUrl = @json(route('admin.api.transactions'));
+
         function esc(v) {
             return String(v == null ? '' : v)
                 .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -518,11 +619,174 @@
             return 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 });
         }
 
-        var statusColor = { success: 'success', pending: 'warning', failed: 'danger', expired: 'secondary' };
-        var approvalColor = { pending: 'warning', approved: 'success', rejected: 'danger' };
+        // Judul bubble mengikuti pesan Telegram yang dikirim ke admin.
+        function titleFor(r) {
+            if (r.approval_status === 'rejected') return { emoji: '❌', text: 'Pembayaran ditolak' };
+            if (r.needs_check) return { emoji: '🔎', text: 'Pembayaran perlu diperiksa' };
+            if (r.approval_status === 'approved') return { emoji: '🎉', text: 'Pembayaran disetujui' };
+            if (r.status === 'success') return { emoji: '🎉', text: 'Pembayaran VIP berhasil' };
+            if (r.status === 'pending') return { emoji: '⏳', text: 'Pembayaran VIP baru' };
+            return { emoji: '⚠️', text: 'Pembayaran gagal/kedaluwarsa' };
+        }
 
-        var statusFilterEl = document.getElementById('txStatusFilter');
-        var approvalFilterEl = document.getElementById('txApprovalFilter');
+        function cardHtml(r) {
+            var head = titleFor(r);
+            var name = String(r.username || r.user_name || '?').trim();
+            var initial = (name.charAt(0) || '?').toUpperCase();
+            var color = avatarColors[Number(r.id || 0) % avatarColors.length];
+
+            var badges = '<span class="badge text-bg-' + (statusColor[r.status] || 'secondary') + '">' + esc(r.status) + '</span>';
+            if (r.needs_check) {
+                badges += ' <span class="badge text-bg-warning"><i class="bi bi-search"></i> perlu verifikasi</span>';
+            }
+            if (r.approval_status) {
+                badges += ' <span class="badge text-bg-' + (approvalColor[r.approval_status] || 'secondary') + '">'
+                    + esc(r.approval_label || r.approval_status) + '</span>';
+            }
+
+            var lines = '';
+            function line(k, v) {
+                if (v) lines += '<span class="tx-k">' + k + '</span><span>' + v + '</span>';
+            }
+
+            line('Pembayar:', esc((r.user_name || '-') + ' (' + (r.username || '-') + ')'));
+            line('Email:', esc(r.email || '-'));
+            line('Order ID:', '<code class="small">' + esc(r.midtrans_order_id || '-') + '</code>');
+            line('Nominal:', '<span class="fw-semibold">' + rp(r.amount) + '</span>');
+            if (r.duration_days) line('Paket:', esc(r.duration_days) + ' hari');
+            lines += '<span class="tx-k">Status:</span><span>' + badges + '</span>';
+            if (r.payment_method && r.payment_method !== '-') line('Metode:', esc(r.payment_method));
+            if (r.vip_until) line('VIP s/d:', esc(r.vip_until));
+            if (r.approval_note) {
+                lines += '<span class="tx-note"><span class="tx-k">Catatan:</span> ' + esc(r.approval_note) + '</span>';
+            }
+
+            // centang ganda ala Telegram hanya untuk pembayaran yang sudah sukses
+            var time = esc(r.created_at || '-')
+                + (r.status === 'success' ? ' <span class="tx-check" title="sudah dibayar">✓✓</span>' : '');
+
+            return '<article class="tx-msg" data-id="' + esc(r.id) + '">'
+                + '<div class="tx-avatar ' + color + '" aria-hidden="true">' + esc(initial) + '</div>'
+                + '<div class="tx-bubble">'
+                + '<div class="tx-head">'
+                + '<span class="tx-title">' + head.emoji + ' ' + esc(head.text) + '</span>'
+                + '<span class="tx-time">' + time + '</span>'
+                + '</div>'
+                + '<div class="tx-lines">' + lines + '</div>'
+                + (r.action ? '<div class="tx-actions">' + r.action + '</div>' : '')
+                + '</div>'
+                + '</article>';
+        }
+
+        function currentList() {
+            var q = (searchEl.value || '').trim().toLowerCase();
+            var list = rows.filter(function (r) {
+                if (!q) return true;
+                var hay = [r.username, r.email, r.user_name, r.midtrans_order_id].join(' ').toLowerCase();
+                return hay.indexOf(q) !== -1;
+            });
+
+            // urut pakai kunci ISO supaya kronologis benar (bukan alfabetis)
+            var sort = sortEl.value;
+            if (sort === 'amount') {
+                list.sort(function (a, b) { return Number(b.amount || 0) - Number(a.amount || 0); });
+            } else if (sort === 'oldest') {
+                list.sort(function (a, b) {
+                    return String(a.created_at_sort || '').localeCompare(String(b.created_at_sort || ''));
+                });
+            } else {
+                list.sort(function (a, b) {
+                    return String(b.created_at_sort || '').localeCompare(String(a.created_at_sort || ''));
+                });
+            }
+
+            return list;
+        }
+
+        function renderPager(totalPages) {
+            if (totalPages <= 1) {
+                pagerEl.innerHTML = '';
+                return;
+            }
+
+            var html = '<button type="button" class="btn btn-sm btn-outline-secondary" data-page="' + (page - 1) + '"'
+                + (page <= 1 ? ' disabled' : '') + ' aria-label="Halaman sebelumnya">‹</button>';
+
+            // jendela maksimal 5 nomor halaman di sekitar halaman aktif
+            var from = Math.max(1, Math.min(page - 2, totalPages - 4));
+            var to = Math.min(totalPages, from + 4);
+            for (var p = from; p <= to; p++) {
+                html += '<button type="button" class="btn btn-sm '
+                    + (p === page ? 'btn-primary' : 'btn-outline-secondary')
+                    + '" data-page="' + p + '">' + p + '</button>';
+            }
+
+            html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-page="' + (page + 1) + '"'
+                + (page >= totalPages ? ' disabled' : '') + ' aria-label="Halaman berikutnya">›</button>';
+
+            pagerEl.innerHTML = html;
+        }
+
+        function render() {
+            var list = currentList();
+            var total = list.length;
+            var totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+            if (page > totalPages) page = totalPages;
+            if (page < 1) page = 1;
+
+            if (!total) {
+                feed.innerHTML = '<div class="text-center text-body-secondary py-4">'
+                    + '<i class="bi bi-inbox fs-3 d-block mb-1"></i>'
+                    + (rows.length ? 'Transaksi tidak ditemukan.' : 'Belum ada transaksi.')
+                    + '</div>';
+                infoEl.textContent = 'Tidak ada transaksi';
+                pagerEl.innerHTML = '';
+                return;
+            }
+
+            var start = (page - 1) * pageSize;
+            var slice = list.slice(start, start + pageSize);
+
+            feed.innerHTML = slice.map(cardHtml).join('');
+            infoEl.textContent = 'Menampilkan ' + (start + 1) + '–' + (start + slice.length)
+                + ' dari ' + total + ' transaksi';
+            renderPager(totalPages);
+        }
+
+        function load() {
+            // nomor urut request: respons dari filter sebelumnya yang datang
+            // belakangan tidak boleh menimpa hasil filter terbaru
+            var seq = ++requestSeq;
+
+            feed.innerHTML = '<div class="text-center text-body-secondary py-4">'
+                + '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Memuat transaksi…</div>';
+
+            var params = new URLSearchParams();
+            if (statusFilterEl.value) params.set('status', statusFilterEl.value);
+            if (approvalFilterEl.value) params.set('approval', approvalFilterEl.value);
+            var qs = params.toString();
+
+            fetch(apiTxUrl + (qs ? '?' + qs : ''), { headers: { 'Accept': 'application/json' } })
+                .then(function (res) {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                })
+                .then(function (payload) {
+                    if (seq !== requestSeq) return;
+                    rows = payload.data || [];
+                    page = 1;
+                    render();
+                })
+                .catch(function () {
+                    if (seq !== requestSeq) return;
+                    feed.innerHTML = '<div class="text-center text-danger py-4">'
+                        + '<i class="bi bi-exclamation-triangle-fill d-block fs-3 mb-1"></i>'
+                        + 'Gagal memuat transaksi. Muat ulang halaman untuk mencoba lagi.</div>';
+                    infoEl.textContent = 'Gagal memuat data';
+                    pagerEl.innerHTML = '';
+                });
+        }
 
         // preset filter dari URL, mis. link dari dashboard: /admin/transactions?approval=pending
         try {
@@ -531,123 +795,39 @@
             if (urlParams.get('approval')) approvalFilterEl.value = urlParams.get('approval');
         } catch (e) {}
 
-        var rejectUrlTpl = @json(route('admin.payments.reject', ['id' => '__TXID__']));
+        // filter status/approval -> ambil ulang ke server; search & urutan -> lokal
+        statusFilterEl.addEventListener('change', load);
+        approvalFilterEl.addEventListener('change', load);
+        searchEl.addEventListener('input', function () { page = 1; render(); });
+        sortEl.addEventListener('change', function () { page = 1; render(); });
 
-        var table = $('#txTable').DataTable({
-            ajax: {
-                url: @json(route('admin.api.transactions')),
-                data: function (d) {
-                    d.status = statusFilterEl.value || '';
-                    d.approval = approvalFilterEl.value || '';
-                }
-            },
-            order: [[8, 'desc']],
-            columns: [
-                { data: null, orderable: false, searchable: false, defaultContent: '' },
-                {
-                    data: 'username',
-                    orderable: false,
-                    render: function (data, type, row) {
-                        var html = '<span class="fw-semibold">' + esc(row.username) + '</span>' +
-                            '<br><small class="text-body-secondary">' + esc(row.email) + '</small>';
-                        if (row.vip_until) {
-                            html += '<br><small class="text-warning">VIP s/d ' + esc(row.vip_until) + '</small>';
-                        }
-                        if (row.needs_check) {
-                            html += '<br><small class="text-warning"><i class="bi bi-search"></i> perlu verifikasi</small>';
-                        }
-                        return html;
-                    }
-                },
-                { data: 'amount', render: function (d) { return rp(d); } },
-                {
-                    data: 'duration_days',
-                    render: function (d) {
-                        return d ? '<span class="badge text-bg-secondary">' + d + ' hari</span>' : '-';
-                    }
-                },
-                {
-                    data: 'status',
-                    orderable: false,
-                    render: function (d) {
-                        return '<span class="badge text-bg-' + (statusColor[d] || 'secondary') + '">' + esc(d) + '</span>';
-                    }
-                },
-                {
-                    data: 'approval_status',
-                    orderable: false,
-                    render: function (d, type, row) {
-                        if (!d) return '<span class="badge text-bg-light border text-body-secondary">—</span>';
-                        return '<span class="badge text-bg-' + (approvalColor[d] || 'secondary') + '">' +
-                            esc(row.approval_label || d) + '</span>';
-                    }
-                },
-                { data: 'payment_method', orderable: false, render: function (d) { return esc(d); } },
-                { data: 'midtrans_order_id', orderable: false, render: function (d) { return '<code class="small">' + esc(d) + '</code>'; } },
-                {
-                    data: 'created_at',
-                    render: function (d, type, row) {
-                        // Uruturut pakai ISO supaya benar secara kronologis —
-                        // format tampilan "16 Dec 2026 10:09" justru salah urut bila
-                        // di-sort sebagai teks ("9 Dec" dianggap lebih besar).
-                        if (type === 'sort' || type === 'type' || type === 'filter') {
-                            return row.created_at_sort || '';
-                        }
-
-                        var html = '<small>' + esc(d || '-') + '</small>';
-                        if (row.paid_at) {
-                            html += '<br><small class="text-success">dibayar ' + esc(row.paid_at) + '</small>';
-                        }
-                        return html;
-                    }
-                },
-                { data: 'action', orderable: false, searchable: false }
-            ],
-            pageLength: 10,
-            lengthMenu: [5, 10, 25, 50, 100],
-            drawCallback: function () {
-                var start = this.api().page.info().start;
-                $('#txTable tbody tr').each(function (i) {
-                    $('td:eq(0)', this).text(start + i + 1);
-                });
-            },
-            language: {
-                search: "Cari:",
-                lengthMenu: "Tampilkan _MENU_ data",
-                info: "Menampilkan _START_ - _END_ dari _TOTAL_ transaksi",
-                processing: "Memuat...",
-                emptyTable: "Belum ada transaksi.",
-                zeroRecords: "Transaksi tidak ditemukan.",
-                paginate: {
-                    first: "Pertama", last: "Terakhir",
-                    next: "Berikutnya", previous: "Sebelumnya"
-                }
-            }
-        });
-
-        // filter status & status approval via AJAX
-        statusFilterEl.addEventListener('change', function () {
-            table.ajax.reload();
-        });
-        approvalFilterEl.addEventListener('change', function () {
-            table.ajax.reload();
+        pagerEl.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-page]');
+            if (!btn || btn.disabled) return;
+            page = Number(btn.dataset.page) || 1;
+            render();
         });
 
         // tombol Reject -> modal wajib alasan
-        $('#txTable tbody').on('click', '.js-reject', function () {
-            var id = this.dataset.id || '';
-            document.getElementById('rejectTxForm').action = rejectUrlTpl.replace('__TXID__', id);
-            document.getElementById('rejectTxOrder').textContent = this.dataset.order || '-';
-            document.getElementById('rejectTxNote').value = '';
-            if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('rejectTxModal')).show();
-        });
+        feed.addEventListener('click', function (e) {
+            var rejectBtn = e.target.closest('.js-reject');
+            if (rejectBtn) {
+                document.getElementById('rejectTxForm').action = rejectUrlTpl.replace('__TXID__', rejectBtn.dataset.id || '');
+                document.getElementById('rejectTxOrder').textContent = rejectBtn.dataset.order || '-';
+                document.getElementById('rejectTxNote').value = '';
+                if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('rejectTxModal')).show();
+                return;
+            }
 
-        // tombol Detail -> isi modal dari baris DataTables
-        $('#txTable tbody').on('click', '.js-detail', function () {
-            var row = table.row($(this).closest('tr')).data();
-            if (!row) return;
-            fillDetail(row);
-            if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('detailTxModal')).show();
+            // tombol Detail -> isi modal dari data kartu yang diklik
+            var detailBtn = e.target.closest('.js-detail');
+            if (detailBtn) {
+                var id = Number(detailBtn.dataset.id);
+                var row = rows.find(function (r) { return Number(r.id) === id; });
+                if (!row) return;
+                fillDetail(row);
+                if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('detailTxModal')).show();
+            }
         });
 
         function fillDetail(r) {
@@ -696,6 +876,9 @@
                 });
             });
         }
+
+        // muat daftar kartu transaksi pertama kali
+        load();
 
         // kalau ada error validasi, buka lagi modal tambah transaksi
         @if($errors->any() && !$errors->has('note'))

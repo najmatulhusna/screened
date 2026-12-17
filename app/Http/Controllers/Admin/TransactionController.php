@@ -17,7 +17,8 @@ class TransactionController extends Controller
 {
     /**
      * Halaman kelola VIP: paket VIP, antrean verifikasi (approve/reject)
-     * & pengaturan Telegram user. Tabel transaksi diisi lewat AJAX (DataTables).
+     * & pengaturan Telegram user. Daftar transaksi ditampilkan sebagai kartu
+     * ala notifikasi Telegram yang diisi lewat AJAX (fetch).
      */
     public function index()
     {
@@ -39,7 +40,7 @@ class TransactionController extends Controller
         ]);
     }
 
-    /** Data transaksi untuk DataTables (dipanggil via AJAX). */
+    /** Data transaksi untuk daftar kartu ala notifikasi Telegram (dipanggil via fetch). */
     public function apiIndex(Request $request)
     {
         $query = Transaction::with([
@@ -99,7 +100,7 @@ class TransactionController extends Controller
                 'payment_method' => $transaction->payment_method ?: '-',
                 'midtrans_order_id' => $transaction->midtrans_order_id ?: '-',
                 'created_at' => $transaction->created_at?->format('d M Y H:i'),
-                // kunci urut kronologis untuk DataTables (format tampilan tidak bisa diurutkan)
+                // kunci urut kronologis (format tampilan "d M Y H:i" tidak bisa diurutkan)
                 'created_at_sort' => $transaction->created_at?->toIso8601String(),
                 'paid_at' => $transaction->paid_at?->format('d M Y H:i'),
                 'expires_at' => $transaction->expires_at?->format('d M Y H:i'),
