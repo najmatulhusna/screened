@@ -63,8 +63,10 @@
                     </form>
                 @elseif(auth()->check())
                     @php
-                        $bellItems = auth()->user()->notifications()->latest()->take(8)->get();
-                        $bellUnread = (int) auth()->user()->notifications()->whereNull('read_at')->count();
+                        $bellUser = auth()->user();
+                        $bellUnreadItems = $bellUser->notifications()->whereNull('read_at')->latest()->take(8)->get();
+                        $bellReadItems = $bellUser->notifications()->whereNotNull('read_at')->latest()->take(6)->get();
+                        $bellUnread = (int) $bellUser->notifications()->whereNull('read_at')->count();
                     @endphp
                     <div class="dropdown">
                         <button type="button" class="nav-link-btn dropdown-toggle" data-bs-toggle="dropdown"
@@ -77,23 +79,39 @@
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end shadow"
                             style="min-width: 330px; max-height: 420px; overflow-y: auto;">
-                            <li><h6 class="dropdown-header">Notifikasi</h6></li>
-                            @forelse($bellItems as $notification)
-                                <li>
-                                    <a class="dropdown-item {{ $notification->read_at ? '' : 'fw-semibold' }}"
-                                        href="{{ route('notifications.read', $notification->id) }}">
-                                        <span class="d-flex justify-content-between gap-2">
-                                            <span>{{ $notification->data['title'] ?? 'Notifikasi' }}</span>
-                                            <small class="text-body-secondary text-nowrap">{{ $notification->created_at->diffForHumans() }}</small>
-                                        </span>
-                                        <small class="d-block text-body-secondary">
-                                            {{ \Illuminate\Support\Str::limit((string) ($notification->data['body'] ?? ''), 90) }}
-                                        </small>
-                                    </a>
-                                </li>
-                            @empty
+                            <li class="d-flex justify-content-between align-items-center">
+                                <h6 class="dropdown-header mb-0">Notifikasi</h6>
+                                @if($bellUnread)
+                                    <span class="badge text-bg-danger rounded-pill me-2" style="font-size: .65rem;">
+                                        {{ $bellUnread }} belum dibaca
+                                    </span>
+                                @endif
+                            </li>
+
+                            @if($bellUnreadItems->isEmpty() && $bellReadItems->isEmpty())
                                 <li><span class="dropdown-item-text text-body-secondary">Belum ada notifikasi.</span></li>
-                            @endforelse
+                            @endif
+
+                            @if($bellUnreadItems->isNotEmpty())
+                                <li><h6 class="dropdown-header text-primary">Belum dibaca</h6></li>
+                                @foreach($bellUnreadItems as $notification)
+                                    @include('partials.notification-item', [
+                                        'notification' => $notification,
+                                        'readRoute' => 'notifications.read',
+                                    ])
+                                @endforeach
+                            @endif
+
+                            @if($bellReadItems->isNotEmpty())
+                                <li><h6 class="dropdown-header">Sudah dibaca</h6></li>
+                                @foreach($bellReadItems as $notification)
+                                    @include('partials.notification-item', [
+                                        'notification' => $notification,
+                                        'readRoute' => 'notifications.read',
+                                    ])
+                                @endforeach
+                            @endif
+
                             @if($bellUnread)
                                 <li><hr class="dropdown-divider"></li>
                                 <li>

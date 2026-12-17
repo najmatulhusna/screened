@@ -849,6 +849,68 @@ class PaymentFlowTest extends TestCase
     }
 
     /* ====================================================================
+     |  Dropdown notifikasi: kelompokkan belum / sudah dibaca
+     * ================================================================= */
+
+    public function test_user_notification_dropdown_groups_unread_and_read(): void
+    {
+        $user = $this->makeUser();
+
+        $user->notify(new VipPaymentNotification([
+            'title' => 'Notif Baru Belum Dibaca', 'body' => 'Isi notif baru',
+            'level' => 'info', 'url' => route('vip'),
+        ]));
+        $user->notify(new VipPaymentNotification([
+            'title' => 'Notif Lama Sudah Dibaca', 'body' => 'Isi notif lama',
+            'level' => 'info', 'url' => route('vip'),
+        ]));
+
+        // tandai yang lama (paling awal) sebagai sudah dibaca
+        $user->notifications()->orderBy('id')->first()->update(['read_at' => now()]);
+
+        $html = $this->actingAs($user)->get('/vip')->assertOk()->getContent();
+
+        $this->assertStringContainsString('Belum dibaca', $html);
+        $this->assertStringContainsString('Sudah dibaca', $html);
+        $this->assertStringContainsString('Notif Baru Belum Dibaca', $html);
+        $this->assertStringContainsString('Notif Lama Sudah Dibaca', $html);
+
+        // hanya item BELUM dibaca yang diberi penanda garis biru + tebal
+        $this->assertSame(
+            1,
+            substr_count($html, 'border-start border-3 border-primary'),
+            'Hanya notifikasi belum dibaca yang boleh ditandai garis biru'
+        );
+        $this->assertStringContainsString('1 belum dibaca', $html);
+        $this->assertStringContainsString('Tandai semua sudah dibaca', $html);
+    }
+
+    public function test_admin_notification_dropdown_groups_unread_and_read(): void
+    {
+        $admin = $this->makeAdmin();
+
+        $admin->notify(new AdminPaymentNotification([
+            'title' => 'Pembayaran masuk', 'body' => 'Order VIP-1', 'level' => 'info',
+        ]));
+        $admin->notify(new AdminPaymentNotification([
+            'title' => 'Pembayaran lama', 'body' => 'Order VIP-0', 'level' => 'info',
+        ]));
+
+        $admin->notifications()->orderBy('id')->first()->update(['read_at' => now()]);
+
+        $html = $this->withSession(['admin_id' => $admin->id])
+            ->get('/admin/transactions')
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('Belum dibaca', $html);
+        $this->assertStringContainsString('Sudah dibaca', $html);
+        $this->assertStringContainsString('Pembayaran masuk', $html);
+        $this->assertStringContainsString('Pembayaran lama', $html);
+        $this->assertSame(1, substr_count($html, 'border-start border-3 border-primary'));
+    }
+
+    /* ====================================================================
      |  HELPERS
      * ================================================================= */
 

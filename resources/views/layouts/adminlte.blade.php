@@ -35,8 +35,11 @@
                     @if(session()->has('admin_id'))
                         @php
                             $adminBellModel = \App\Models\Admin::find(session('admin_id'));
-                            $adminBellItems = $adminBellModel
-                                ? $adminBellModel->notifications()->latest()->take(8)->get()
+                            $adminBellUnreadItems = $adminBellModel
+                                ? $adminBellModel->notifications()->whereNull('read_at')->latest()->take(8)->get()
+                                : collect();
+                            $adminBellReadItems = $adminBellModel
+                                ? $adminBellModel->notifications()->whereNotNull('read_at')->latest()->take(6)->get()
                                 : collect();
                             $adminBellUnread = $adminBellModel
                                 ? (int) $adminBellModel->notifications()->whereNull('read_at')->count()
@@ -53,23 +56,39 @@
                             </a>
                             <ul class="dropdown-menu dropdown-menu-end shadow"
                                 style="min-width: 340px; max-height: 420px; overflow-y: auto;">
-                                <li><h6 class="dropdown-header">Notifikasi Pembayaran</h6></li>
-                                @forelse($adminBellItems as $notification)
-                                    <li>
-                                        <a class="dropdown-item {{ $notification->read_at ? '' : 'fw-semibold' }}"
-                                            href="{{ route('admin.notifications.read', $notification->id) }}">
-                                            <span class="d-flex justify-content-between gap-2">
-                                                <span>{{ $notification->data['title'] ?? 'Notifikasi' }}</span>
-                                                <small class="text-body-secondary text-nowrap">{{ $notification->created_at->diffForHumans() }}</small>
-                                            </span>
-                                            <small class="d-block text-body-secondary">
-                                                {{ \Illuminate\Support\Str::limit((string) ($notification->data['body'] ?? ''), 100) }}
-                                            </small>
-                                        </a>
-                                    </li>
-                                @empty
+                                <li class="d-flex justify-content-between align-items-center">
+                                    <h6 class="dropdown-header mb-0">Notifikasi Pembayaran</h6>
+                                    @if($adminBellUnread)
+                                        <span class="badge text-bg-danger rounded-pill me-2" style="font-size: .65rem;">
+                                            {{ $adminBellUnread }} belum dibaca
+                                        </span>
+                                    @endif
+                                </li>
+
+                                @if($adminBellUnreadItems->isEmpty() && $adminBellReadItems->isEmpty())
                                     <li><span class="dropdown-item-text text-body-secondary">Belum ada notifikasi.</span></li>
-                                @endforelse
+                                @endif
+
+                                @if($adminBellUnreadItems->isNotEmpty())
+                                    <li><h6 class="dropdown-header text-primary">Belum dibaca</h6></li>
+                                    @foreach($adminBellUnreadItems as $notification)
+                                        @include('partials.notification-item', [
+                                            'notification' => $notification,
+                                            'readRoute' => 'admin.notifications.read',
+                                        ])
+                                    @endforeach
+                                @endif
+
+                                @if($adminBellReadItems->isNotEmpty())
+                                    <li><h6 class="dropdown-header">Sudah dibaca</h6></li>
+                                    @foreach($adminBellReadItems as $notification)
+                                        @include('partials.notification-item', [
+                                            'notification' => $notification,
+                                            'readRoute' => 'admin.notifications.read',
+                                        ])
+                                    @endforeach
+                                @endif
+
                                 @if($adminBellUnread)
                                     <li><hr class="dropdown-divider"></li>
                                     <li>
