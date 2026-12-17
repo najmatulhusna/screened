@@ -913,10 +913,10 @@ class PaymentFlowTest extends TestCase
     }
 
     /* ====================================================================
-     |  Data Berlangganan & Transaksi: kartu ala notifikasi Telegram
+     |  Data Berlangganan & Transaksi: tabel rapi render server-side
      * ================================================================= */
 
-    public function test_transactions_shown_as_telegram_style_cards_without_datatables(): void
+    public function test_transactions_table_is_server_rendered_without_datatables(): void
     {
         $admin = $this->makeAdmin();
         $user = $this->makeUser();
@@ -927,23 +927,21 @@ class PaymentFlowTest extends TestCase
             ->assertOk()
             ->getContent();
 
-        // wadah kartu + kontrolnya ada
-        $this->assertStringContainsString('id="txFeed"', $html);
+        // tabel + kontrol filter ada, barisnya dirender langsung oleh server
+        $this->assertStringContainsString('id="txTable"', $html);
         $this->assertStringContainsString('Data Berlangganan &amp; Transaksi', $html);
-        $this->assertStringContainsString('id="txSearch"', $html);
-        $this->assertStringContainsString('id="txSort"', $html);
-        $this->assertStringContainsString('id="txPager"', $html);
-
-        // gaya bubble ala Telegram terpasang
-        $this->assertStringContainsString('.tx-feed .tx-bubble', $html);
-        $this->assertStringContainsString('.tx-feed .tx-avatar', $html);
+        $this->assertStringContainsString('name="q"', $html);
+        $this->assertStringContainsString('name="approval"', $html);
+        $this->assertStringContainsString('name="status"', $html);
+        $this->assertStringContainsString('name="sort"', $html);
+        $this->assertStringContainsString($transaction->midtrans_order_id, $html);
+        $this->assertStringContainsString($user->email, $html);
 
         // tabel DataTables & jQuery sudah tidak dipakai
-        $this->assertStringNotContainsString('id="txTable"', $html);
         $this->assertStringNotContainsString('jquery.dataTables', $html);
         $this->assertStringNotContainsString('code.jquery.com', $html);
 
-        // API tetap menyediakan baris + tombol aksi untuk tiap kartu
+        // API JSON tetap tersedia untuk integrasi/tes
         $row = $this->withSession(['admin_id' => $admin->id])
             ->getJson('/admin/api/transactions')
             ->assertOk()
@@ -951,7 +949,43 @@ class PaymentFlowTest extends TestCase
 
         $this->assertSame($transaction->id, $row['id']);
         $this->assertStringContainsString('js-detail', $row['action']);
-        $this->assertNotEmpty($row['created_at_sort']);
+    }
+
+    public function test_transactions_table_filters_by_status_and_search(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+        $success = $this->makeTransaction($user, ['status' => Transaction::STATUS_SUCCESS]);
+        $this->makeTransaction($user, ['status' => Transaction::STATUS_PENDING]);
+
+        $session = ['admin_id' => $admin->id];
+
+        // filter status=success -> hanya transaksi sukses yang tampil
+        $this->withSession($session)
+            ->get('/admin/transactions?status=success')
+            ->assertOk()
+            ->assertSee($success->midtrans_order_id)
+            ->assertDontSee($this->pendingOrderId($user), false);
+
+        // pencarian order ID -> hanya baris yang cocok
+        $this->withSession($session)
+            ->get('/admin/transactions?q='.urlencode($success->midtrans_order_id))
+            ->assertOk()
+            ->assertSee($success->midtrans_order_id);
+
+        // pencarian yang tidak cocok -> empty state
+        $this->withSession($session)
+            ->get('/admin/transactions?q=tidak-ada-order-begini')
+            ->assertOk()
+            ->assertSee('Transaksi tidak ditemukan.');
+    }
+
+    /** Order ID transaksi pending milik user (untuk memastikan tidak ikut tampil). */
+    private function pendingOrderId(User $user): string
+    {
+        return Transaction::where('users_id', $user->id)
+            ->where('status', Transaction::STATUS_PENDING)
+            ->value('midtrans_order_id');
     }
 
     /* ====================================================================

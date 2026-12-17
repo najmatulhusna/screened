@@ -16,11 +16,11 @@ use Illuminate\Support\Facades\DB;
 class TransactionController extends Controller
 {
     /**
-     * Halaman kelola VIP: paket VIP, antrean verifikasi (approve/reject)
-     * & pengaturan Telegram user. Daftar transaksi ditampilkan sebagai kartu
-     * ala notifikasi Telegram yang diisi lewat AJAX (fetch).
+     * Halaman kelola VIP: paket VIP, antrean verifikasi (approve/reject),
+     * tabel data berlangganan & transaksi (filter status/approval, pencarian
+     * & pengurutan lewat query string), serta pengaturan Telegram user.
      */
-    public function index()
+    public function index(Request $request)
     {
         $stats = [
             'success_amount' => (float) Transaction::where('status', Transaction::STATUS_SUCCESS)->sum('amount'),
@@ -32,15 +32,66 @@ class TransactionController extends Controller
             'rejected_count' => PaymentApproval::where('status', PaymentApproval::STATUS_REJECTED)->count(),
         ];
 
+        $query = Transaction::with([
+            'user',
+            'latestApproval',
+            'approvals' => fn ($q) => $q->with('admin')->latest('id'),
+        ]);
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        // filter status approval (antrean verifikasi admin)
+        $approvalFilter = (string) $request->input('approval', '');
+
+        match ($approvalFilter) {
+            'pending' => $query->whereHas(
+                'approvals',
+                fn ($q) => $q->where('status', PaymentApproval::STATUS_PENDING)
+            ),
+            'approved' => $query->whereHas(
+                'approvals',
+                fn ($q) => $q->where('status', PaymentApproval::STATUS_APPROVED)
+            ),
+            'rejected' => $query->whereHas(
+                'approvals',
+                fn ($q) => $q->where('status', PaymentApproval::STATUS_REJECTED)
+            ),
+            'none' => $query->whereDoesntHave('approvals'),
+            default => null,
+        };
+
+        // pencarian: order ID / username / email
+        if ($request->filled('q')) {
+            $term = trim((string) $request->q);
+
+            $query->where(function ($w) use ($term) {
+                $w->where('midtrans_order_id', 'like', '%'.$term.'%')
+                    ->orWhereHas('user', fn ($u) => $u
+                        ->where('username', 'like', '%'.$term.'%')
+                        ->orWhere('email', 'like', '%'.$term.'%'));
+            });
+        }
+
+        match ($request->input('sort', 'newest')) {
+            'oldest' => $query->orderBy('created_at'),
+            'amount' => $query->orderByDesc('amount'),
+            default => $query->orderByDesc('created_at'),
+        };
+
+        $transactions = $query->paginate(15)->withQueryString();
+
         return view('admin.transactions', [
             'stats' => $stats,
+            'transactions' => $transactions,
             'packages' => VipPackage::latest()->get(),
             'users' => User::orderByDesc('id')   // user terbaru di atas
                 ->get(['id', 'username', 'name', 'email', 'vip_until', 'telegram_chat_id', 'telegram_verified_at']),
         ]);
     }
 
-    /** Data transaksi untuk daftar kartu ala notifikasi Telegram (dipanggil via fetch). */
+    /** Data transaksi JSON (dipakai tes/integrasi; halaman memakai tabel server-side). */
     public function apiIndex(Request $request)
     {
         $query = Transaction::with([

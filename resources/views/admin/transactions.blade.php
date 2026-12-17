@@ -161,44 +161,191 @@
         </div>
     </div>
 
-    {{-- ============ DATA BERLANGGANAN & TRANSAKSI (kartu ala notifikasi Telegram) ============ --}}
+    {{-- ============ DATA BERLANGGANAN & TRANSAKSI (tabel rapi, render server) ============ --}}
     <div class="card shadow-sm mb-4">
-        <div class="card-header py-2 d-flex flex-wrap align-items-center gap-2">
-            <h3 class="card-title h6 mb-0 me-auto"><i class="bi bi-telegram"></i> Data Berlangganan &amp; Transaksi</h3>
-            <input type="search" id="txSearch" class="form-control form-control-sm" style="max-width: 190px;"
-                placeholder="Cari user / order ID">
-            <select id="txApprovalFilter" class="form-select form-select-sm" style="max-width: 190px;">
-                <option value="">Semua Approval</option>
-                <option value="pending">Menunggu Verifikasi</option>
-                <option value="approved">Disetujui</option>
-                <option value="rejected">Ditolak</option>
-                <option value="none">Tanpa Approval</option>
-            </select>
-            <select id="txStatusFilter" class="form-select form-select-sm" style="max-width: 150px;">
-                <option value="">Semua Status</option>
-                @foreach(['pending', 'success', 'failed', 'expired'] as $statusOption)
-                    <option value="{{ $statusOption }}">{{ ucfirst($statusOption) }}</option>
-                @endforeach
-            </select>
-            <select id="txSort" class="form-select form-select-sm" style="max-width: 165px;" aria-label="Urutkan transaksi">
-                <option value="newest">Terbaru dulu</option>
-                <option value="oldest">Terlama dulu</option>
-                <option value="amount">Nominal terbesar</option>
-            </select>
+        <div class="card-header py-2">
+            <h3 class="card-title h6 mb-0"><i class="bi bi-people"></i> Data Berlangganan &amp; Transaksi</h3>
+            <div class="card-tools">
+                <form method="GET" action="{{ route('admin.transactions') }}" class="d-flex flex-wrap gap-2">
+                    <input type="search" name="q" value="{{ request('q') }}" class="form-control form-control-sm"
+                        style="max-width: 190px;" placeholder="Cari user / order ID">
+                    <select name="approval" class="form-select form-select-sm" style="max-width: 190px;"
+                        onchange="this.form.submit()">
+                        <option value="">Semua Approval</option>
+                        @foreach(['pending' => 'Menunggu Verifikasi', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'none' => 'Tanpa Approval'] as $value => $label)
+                            <option value="{{ $value }}" @selected(request('approval') === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <select name="status" class="form-select form-select-sm" style="max-width: 150px;"
+                        onchange="this.form.submit()">
+                        <option value="">Semua Status</option>
+                        @foreach(['pending', 'success', 'failed', 'expired'] as $statusOption)
+                            <option value="{{ $statusOption }}" @selected(request('status') === $statusOption)>{{ ucfirst($statusOption) }}</option>
+                        @endforeach
+                    </select>
+                    <select name="sort" class="form-select form-select-sm" style="max-width: 165px;"
+                        onchange="this.form.submit()" aria-label="Urutkan transaksi">
+                        <option value="newest" @selected(request('sort', 'newest') === 'newest')>Terbaru dulu</option>
+                        <option value="oldest" @selected(request('sort') === 'oldest')>Terlama dulu</option>
+                        <option value="amount" @selected(request('sort') === 'amount')>Nominal terbesar</option>
+                    </select>
+                    @if(request()->hasAny(['q', 'status', 'approval']) || request('sort', 'newest') !== 'newest')
+                        <a href="{{ route('admin.transactions') }}" class="btn btn-sm btn-outline-secondary">Reset</a>
+                    @endif
+                </form>
+            </div>
         </div>
 
         <div class="card-body">
-            {{-- Daftar kartu: satu transaksi = satu bubble pesan ala Telegram --}}
-            <div id="txFeed" class="tx-feed d-flex flex-column gap-3" aria-live="polite">
-                <div class="text-center text-body-secondary py-4">
-                    <span class="spinner-border spinner-border-sm me-2" role="status"></span>Memuat transaksi…
-                </div>
+            <div class="table-responsive">
+                <table id="txTable" class="table table-striped table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width: 50px;">No</th>
+                            <th>User</th>
+                            <th>Harga</th>
+                            <th>Berlaku</th>
+                            <th>Status</th>
+                            <th>Approval</th>
+                            <th>Metode</th>
+                            <th>Order ID</th>
+                            <th>Dibuat</th>
+                            <th style="width: 240px;">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($transactions as $index => $tx)
+                            @php
+                                $txUser = $tx->user;
+                                $approval = $tx->latestApproval;
+                                $needsCheck = (bool) ($approval && $approval->isPending());
+                                $neverReviewed = $tx->approvals->isEmpty();
+                                $statusColors = ['success' => 'success', 'pending' => 'warning', 'failed' => 'danger', 'expired' => 'secondary'];
+                                $approvalColors = ['pending' => 'warning', 'approved' => 'success', 'rejected' => 'danger'];
+                                $historyJson = $tx->approvals->map(fn ($a) => [
+                                    'status' => $a->status,
+                                    'label' => $a->statusLabel(),
+                                    'note' => $a->note,
+                                    'admin' => $a->actor(),
+                                    'decided_at' => $a->decided_at?->format('d M Y H:i'),
+                                    'created_at' => $a->created_at?->format('d M Y H:i'),
+                                ])->values()->toJson();
+                            @endphp
+                            <tr>
+                                <td>{{ $transactions->firstItem() + $index }}</td>
+                                <td>
+                                    <span class="fw-semibold">{{ $txUser?->username ?? '-' }}</span>
+                                    <br><small class="text-body-secondary">{{ $txUser?->email ?? '-' }}</small>
+                                    @if($txUser?->isVip())
+                                        <br><small class="text-warning">VIP s/d {{ $txUser->vip_until->format('d M Y H:i') }}</small>
+                                    @endif
+                                </td>
+                                <td class="text-nowrap">Rp {{ number_format((float) $tx->amount, 0, ',', '.') }}</td>
+                                <td><span class="badge text-bg-secondary">{{ $tx->duration_days }} hari</span></td>
+                                <td>
+                                    <span class="badge text-bg-{{ $statusColors[$tx->status] ?? 'secondary' }}">{{ $tx->status }}</span>
+                                    @if($needsCheck)
+                                        <br><span class="badge text-bg-warning mt-1"><i class="bi bi-search"></i> perlu verifikasi</span>
+                                    @endif
+                                </td>
+                                <td>
+                                    @if($approval)
+                                        <span class="badge text-bg-{{ $approvalColors[$approval->status] ?? 'secondary' }}">{{ $approval->statusLabel() }}</span>
+                                    @else
+                                        <span class="badge text-bg-light border text-body-secondary">—</span>
+                                    @endif
+                                </td>
+                                <td class="text-nowrap">{{ $tx->payment_method ?: '-' }}</td>
+                                <td><code class="small">{{ $tx->midtrans_order_id ?: '-' }}</code></td>
+                                <td class="text-nowrap">
+                                    <small>{{ $tx->created_at?->format('d M Y H:i') }}</small>
+                                    @if($tx->paid_at)
+                                        <br><small class="text-success">dibayar {{ $tx->paid_at->format('d M Y H:i') }}</small>
+                                    @endif
+                                </td>
+                                <td>
+                                    <button type="button" class="btn btn-sm btn-outline-info js-detail"
+                                        data-user="{{ ($txUser?->name ?: '-') . ' (' . ($txUser?->username ?? '-') . ')' }}"
+                                        data-email="{{ $txUser?->email ?? '-' }}"
+                                        data-order="{{ $tx->midtrans_order_id ?: '-' }}"
+                                        data-amount="{{ (float) $tx->amount }}"
+                                        data-days="{{ $tx->duration_days }}"
+                                        data-status="{{ $tx->status }}"
+                                        data-approval="{{ $approval?->status }}"
+                                        data-approval-label="{{ $approval?->statusLabel() }}"
+                                        data-method="{{ $tx->payment_method ?: '-' }}"
+                                        data-created="{{ $tx->created_at?->format('d M Y H:i') ?: '-' }}"
+                                        data-paid="{{ $tx->paid_at?->format('d M Y H:i') ?: '-' }}"
+                                        data-expires="{{ $tx->expires_at?->format('d M Y H:i') ?: '-' }}"
+                                        data-vip="{{ $txUser?->isVip() ? $txUser->vip_until->format('d M Y H:i') : '-' }}"
+                                        data-decider="{{ $approval && $approval->source === 'admin' ? $approval->actor() : '-' }}"
+                                        data-note="{{ $approval?->note ?: '-' }}"
+                                        data-history="{{ $historyJson }}">
+                                        <i class="bi bi-eye"></i> Detail
+                                    </button>
+
+                                    @if($needsCheck)
+                                        <form method="POST" action="{{ route('admin.payments.approve', $tx->id) }}" class="d-inline">
+                                            @csrf
+                                            <button type="submit" class="btn btn-sm btn-success"
+                                                data-confirm
+                                                data-title="Setujui pembayaran ini?"
+                                                data-text="Sistem akan memverifikasi ke Midtrans lebih dulu. VIP user diaktifkan sesuai durasi transaksi."
+                                                data-submit="Ya, Setujui">
+                                                <i class="bi bi-check2-circle"></i> Approve
+                                            </button>
+                                        </form>
+                                        <button type="button" class="btn btn-sm btn-warning js-reject"
+                                            data-id="{{ $tx->id }}"
+                                            data-order="{{ $tx->midtrans_order_id }}">
+                                            <i class="bi bi-x-circle"></i> Reject
+                                        </button>
+                                    @elseif($neverReviewed && $tx->status !== \App\Models\Transaction::STATUS_SUCCESS)
+                                        <form method="POST" action="{{ route('admin.payments.review', $tx->id) }}" class="d-inline">
+                                            @csrf
+                                            <button type="submit" class="btn btn-sm btn-outline-warning"
+                                                data-confirm
+                                                data-title="Masukkan ke antrean verifikasi?"
+                                                data-text="Transaksi ini akan ditandai perlu diperiksa, lalu bisa di-approve atau di-reject."
+                                                data-submit="Ya, Periksa">
+                                                <i class="bi bi-search"></i> Periksa
+                                            </button>
+                                        </form>
+                                    @endif
+
+                                    <form method="POST" action="{{ route('admin.transactions.destroy', $tx->id) }}" class="d-inline">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="btn btn-sm btn-outline-danger"
+                                            data-confirm
+                                            data-title="Hapus transaksi ini?"
+                                            data-text="Transaksi {{ $tx->midtrans_order_id }} akan dihapus permanen."
+                                            data-submit="Ya, Hapus">
+                                            <i class="bi bi-trash"></i> Hapus
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="10" class="text-center text-body-secondary py-3">
+                                    {{ request()->hasAny(['q', 'status', 'approval']) ? 'Transaksi tidak ditemukan.' : 'Belum ada transaksi.' }}
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
 
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-2 border-top">
-                <small class="text-body-secondary" id="txInfo">Memuat data…</small>
-                <nav class="d-flex align-items-center gap-1" id="txPager" aria-label="Halaman transaksi"></nav>
-            </div>
+            @if($transactions->total() > 0)
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                    <small class="text-body-secondary">
+                        Menampilkan {{ $transactions->firstItem() }}–{{ $transactions->lastItem() }}
+                        dari {{ $transactions->total() }} transaksi
+                    </small>
+                    {{ $transactions->links('pagination::bootstrap-5') }}
+                </div>
+            @endif
         </div>
     </div>
 
@@ -211,9 +358,6 @@
         </div>
         <div class="card-body">
             <p class="small text-body-secondary mb-3">
-                Chat ID diisi dan ditandai <b>terverifikasi oleh admin</b>. Notifikasi pembayaran pribadi
-                (berhasil / pending / diperiksa / disetujui / ditolak) hanya dikirim ke user yang chat ID-nya
-                sudah terisi &amp; terverifikasi. Kosongkan kolom untuk berhenti mengirim.
                 Tombol <b>Cabut</b> menghapus masa aktif VIP user secara langsung (transaksi tetap tersimpan).
             </p>
 
@@ -488,126 +632,23 @@
 </div>
 
 <style>
-    /* ====================================================================
-     |  Kartu transaksi ala notifikasi Telegram
-     * ================================================================= */
-    .tx-feed .tx-msg {
-        display: flex;
-        gap: .75rem;
-        align-items: flex-start;
+    /* Tombol aksi di kolom terakhir dibuat ringkas supaya rapi satu baris */
+    #txTable td:last-child form { display: inline; }
+    #txTable td:last-child .btn {
+        margin: .1rem .2rem .1rem 0;
+        padding: .25rem .5rem;
+        font-size: .75rem;
+        line-height: 1.2;
     }
-
-    .tx-feed .tx-avatar {
-        width: 40px;
-        height: 40px;
-        border-radius: 50%;
-        display: grid;
-        place-items: center;
-        flex-shrink: 0;
-        font-weight: 600;
-        font-size: .95rem;
-        color: #fff;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, .15);
-    }
-
-    .tx-feed .tx-bubble {
-        flex: 1 1 auto;
-        min-width: 0;
-        background: var(--bs-body-bg);
-        border: 1px solid var(--bs-border-color);
-        border-radius: 4px 16px 16px 16px;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
-        padding: .6rem .85rem .6rem;
-    }
-
-    .tx-feed .tx-head {
-        display: flex;
-        justify-content: space-between;
-        gap: .75rem;
-        align-items: baseline;
-    }
-
-    .tx-feed .tx-title {
-        font-weight: 600;
-        font-size: .9rem;
-    }
-
-    .tx-feed .tx-time {
-        font-size: .7rem;
-        color: var(--bs-secondary-color);
-        white-space: nowrap;
-    }
-
-    .tx-feed .tx-check {
-        color: var(--bs-success);
-        font-weight: 600;
-        letter-spacing: -2px;
-    }
-
-    .tx-feed .tx-lines {
-        display: grid;
-        grid-template-columns: 5.75rem 1fr;
-        gap: .15rem .6rem;
-        font-size: .82rem;
-        margin-top: .35rem;
-        word-break: break-word;
-    }
-
-    .tx-feed .tx-k {
-        color: var(--bs-secondary-color);
-    }
-
-    .tx-feed .tx-note {
-        grid-column: 1 / -1;
-        font-style: italic;
-        color: var(--bs-secondary-color);
-    }
-
-    .tx-feed .tx-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: .35rem;
-        margin-top: .6rem;
-        padding-top: .5rem;
-        border-top: 1px dashed var(--bs-border-color);
-    }
-
-    .tx-feed .tx-actions form {
-        display: inline;
-    }
-
-    .tx-feed .tx-actions .btn {
-        border-radius: 8px;
-        font-size: .74rem;
-        padding: .25rem .65rem;
-    }
-
-    @media (max-width: 575.98px) {
-        .tx-feed .tx-avatar { display: none; }
-        .tx-feed .tx-lines { grid-template-columns: 5rem 1fr; }
-    }
+    #txTable code { word-break: break-all; }
+    #txTable td .badge + .badge { margin-top: .25rem; }
 </style>
 <script>
     (function () {
-        var feed = document.getElementById('txFeed');
-        var infoEl = document.getElementById('txInfo');
-        var pagerEl = document.getElementById('txPager');
-        var statusFilterEl = document.getElementById('txStatusFilter');
-        var approvalFilterEl = document.getElementById('txApprovalFilter');
-        var searchEl = document.getElementById('txSearch');
-        var sortEl = document.getElementById('txSort');
-
         var statusColor = { success: 'success', pending: 'warning', failed: 'danger', expired: 'secondary' };
         var approvalColor = { pending: 'warning', approved: 'success', rejected: 'danger' };
-        var avatarColors = ['bg-primary', 'bg-success', 'bg-danger', 'bg-info', 'bg-warning', 'bg-secondary', 'bg-dark'];
-
-        var rows = [];
-        var page = 1;
-        var pageSize = 10;
-        var requestSeq = 0;
 
         var rejectUrlTpl = @json(route('admin.payments.reject', ['id' => '__TXID__']));
-        var apiTxUrl = @json(route('admin.api.transactions'));
 
         function esc(v) {
             return String(v == null ? '' : v)
@@ -619,243 +660,56 @@
             return 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 });
         }
 
-        // Judul bubble mengikuti pesan Telegram yang dikirim ke admin.
-        function titleFor(r) {
-            if (r.approval_status === 'rejected') return { emoji: '❌', text: 'Pembayaran ditolak' };
-            if (r.needs_check) return { emoji: '🔎', text: 'Pembayaran perlu diperiksa' };
-            if (r.approval_status === 'approved') return { emoji: '🎉', text: 'Pembayaran disetujui' };
-            if (r.status === 'success') return { emoji: '🎉', text: 'Pembayaran VIP berhasil' };
-            if (r.status === 'pending') return { emoji: '⏳', text: 'Pembayaran VIP baru' };
-            return { emoji: '⚠️', text: 'Pembayaran gagal/kedaluwarsa' };
-        }
+        // klik pada baris tabel: Detail (dari data atribut baris) & Reject
+        var txTable = document.getElementById('txTable');
+        if (txTable) {
+            txTable.addEventListener('click', function (e) {
+                var rejectBtn = e.target.closest('.js-reject');
+                if (rejectBtn) {
+                    document.getElementById('rejectTxForm').action = rejectUrlTpl.replace('__TXID__', rejectBtn.dataset.id || '');
+                    document.getElementById('rejectTxOrder').textContent = rejectBtn.dataset.order || '-';
+                    document.getElementById('rejectTxNote').value = '';
+                    if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('rejectTxModal')).show();
+                    return;
+                }
 
-        function cardHtml(r) {
-            var head = titleFor(r);
-            var name = String(r.username || r.user_name || '?').trim();
-            var initial = (name.charAt(0) || '?').toUpperCase();
-            var color = avatarColors[Number(r.id || 0) % avatarColors.length];
-
-            var badges = '<span class="badge text-bg-' + (statusColor[r.status] || 'secondary') + '">' + esc(r.status) + '</span>';
-            if (r.needs_check) {
-                badges += ' <span class="badge text-bg-warning"><i class="bi bi-search"></i> perlu verifikasi</span>';
-            }
-            if (r.approval_status) {
-                badges += ' <span class="badge text-bg-' + (approvalColor[r.approval_status] || 'secondary') + '">'
-                    + esc(r.approval_label || r.approval_status) + '</span>';
-            }
-
-            var lines = '';
-            function line(k, v) {
-                if (v) lines += '<span class="tx-k">' + k + '</span><span>' + v + '</span>';
-            }
-
-            line('Pembayar:', esc((r.user_name || '-') + ' (' + (r.username || '-') + ')'));
-            line('Email:', esc(r.email || '-'));
-            line('Order ID:', '<code class="small">' + esc(r.midtrans_order_id || '-') + '</code>');
-            line('Nominal:', '<span class="fw-semibold">' + rp(r.amount) + '</span>');
-            if (r.duration_days) line('Paket:', esc(r.duration_days) + ' hari');
-            lines += '<span class="tx-k">Status:</span><span>' + badges + '</span>';
-            if (r.payment_method && r.payment_method !== '-') line('Metode:', esc(r.payment_method));
-            if (r.vip_until) line('VIP s/d:', esc(r.vip_until));
-            if (r.approval_note) {
-                lines += '<span class="tx-note"><span class="tx-k">Catatan:</span> ' + esc(r.approval_note) + '</span>';
-            }
-
-            // centang ganda ala Telegram hanya untuk pembayaran yang sudah sukses
-            var time = esc(r.created_at || '-')
-                + (r.status === 'success' ? ' <span class="tx-check" title="sudah dibayar">✓✓</span>' : '');
-
-            return '<article class="tx-msg" data-id="' + esc(r.id) + '">'
-                + '<div class="tx-avatar ' + color + '" aria-hidden="true">' + esc(initial) + '</div>'
-                + '<div class="tx-bubble">'
-                + '<div class="tx-head">'
-                + '<span class="tx-title">' + head.emoji + ' ' + esc(head.text) + '</span>'
-                + '<span class="tx-time">' + time + '</span>'
-                + '</div>'
-                + '<div class="tx-lines">' + lines + '</div>'
-                + (r.action ? '<div class="tx-actions">' + r.action + '</div>' : '')
-                + '</div>'
-                + '</article>';
-        }
-
-        function currentList() {
-            var q = (searchEl.value || '').trim().toLowerCase();
-            var list = rows.filter(function (r) {
-                if (!q) return true;
-                var hay = [r.username, r.email, r.user_name, r.midtrans_order_id].join(' ').toLowerCase();
-                return hay.indexOf(q) !== -1;
+                var detailBtn = e.target.closest('.js-detail');
+                if (detailBtn) {
+                    fillDetail(detailBtn.dataset);
+                    if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('detailTxModal')).show();
+                }
             });
-
-            // urut pakai kunci ISO supaya kronologis benar (bukan alfabetis)
-            var sort = sortEl.value;
-            if (sort === 'amount') {
-                list.sort(function (a, b) { return Number(b.amount || 0) - Number(a.amount || 0); });
-            } else if (sort === 'oldest') {
-                list.sort(function (a, b) {
-                    return String(a.created_at_sort || '').localeCompare(String(b.created_at_sort || ''));
-                });
-            } else {
-                list.sort(function (a, b) {
-                    return String(b.created_at_sort || '').localeCompare(String(a.created_at_sort || ''));
-                });
-            }
-
-            return list;
         }
 
-        function renderPager(totalPages) {
-            if (totalPages <= 1) {
-                pagerEl.innerHTML = '';
-                return;
-            }
-
-            var html = '<button type="button" class="btn btn-sm btn-outline-secondary" data-page="' + (page - 1) + '"'
-                + (page <= 1 ? ' disabled' : '') + ' aria-label="Halaman sebelumnya">‹</button>';
-
-            // jendela maksimal 5 nomor halaman di sekitar halaman aktif
-            var from = Math.max(1, Math.min(page - 2, totalPages - 4));
-            var to = Math.min(totalPages, from + 4);
-            for (var p = from; p <= to; p++) {
-                html += '<button type="button" class="btn btn-sm '
-                    + (p === page ? 'btn-primary' : 'btn-outline-secondary')
-                    + '" data-page="' + p + '">' + p + '</button>';
-            }
-
-            html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-page="' + (page + 1) + '"'
-                + (page >= totalPages ? ' disabled' : '') + ' aria-label="Halaman berikutnya">›</button>';
-
-            pagerEl.innerHTML = html;
-        }
-
-        function render() {
-            var list = currentList();
-            var total = list.length;
-            var totalPages = Math.max(1, Math.ceil(total / pageSize));
-
-            if (page > totalPages) page = totalPages;
-            if (page < 1) page = 1;
-
-            if (!total) {
-                feed.innerHTML = '<div class="text-center text-body-secondary py-4">'
-                    + '<i class="bi bi-inbox fs-3 d-block mb-1"></i>'
-                    + (rows.length ? 'Transaksi tidak ditemukan.' : 'Belum ada transaksi.')
-                    + '</div>';
-                infoEl.textContent = 'Tidak ada transaksi';
-                pagerEl.innerHTML = '';
-                return;
-            }
-
-            var start = (page - 1) * pageSize;
-            var slice = list.slice(start, start + pageSize);
-
-            feed.innerHTML = slice.map(cardHtml).join('');
-            infoEl.textContent = 'Menampilkan ' + (start + 1) + '–' + (start + slice.length)
-                + ' dari ' + total + ' transaksi';
-            renderPager(totalPages);
-        }
-
-        function load() {
-            // nomor urut request: respons dari filter sebelumnya yang datang
-            // belakangan tidak boleh menimpa hasil filter terbaru
-            var seq = ++requestSeq;
-
-            feed.innerHTML = '<div class="text-center text-body-secondary py-4">'
-                + '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Memuat transaksi…</div>';
-
-            var params = new URLSearchParams();
-            if (statusFilterEl.value) params.set('status', statusFilterEl.value);
-            if (approvalFilterEl.value) params.set('approval', approvalFilterEl.value);
-            var qs = params.toString();
-
-            fetch(apiTxUrl + (qs ? '?' + qs : ''), { headers: { 'Accept': 'application/json' } })
-                .then(function (res) {
-                    if (!res.ok) throw new Error('HTTP ' + res.status);
-                    return res.json();
-                })
-                .then(function (payload) {
-                    if (seq !== requestSeq) return;
-                    rows = payload.data || [];
-                    page = 1;
-                    render();
-                })
-                .catch(function () {
-                    if (seq !== requestSeq) return;
-                    feed.innerHTML = '<div class="text-center text-danger py-4">'
-                        + '<i class="bi bi-exclamation-triangle-fill d-block fs-3 mb-1"></i>'
-                        + 'Gagal memuat transaksi. Muat ulang halaman untuk mencoba lagi.</div>';
-                    infoEl.textContent = 'Gagal memuat data';
-                    pagerEl.innerHTML = '';
-                });
-        }
-
-        // preset filter dari URL, mis. link dari dashboard: /admin/transactions?approval=pending
-        try {
-            var urlParams = new URLSearchParams(window.location.search);
-            if (urlParams.get('status')) statusFilterEl.value = urlParams.get('status');
-            if (urlParams.get('approval')) approvalFilterEl.value = urlParams.get('approval');
-        } catch (e) {}
-
-        // filter status/approval -> ambil ulang ke server; search & urutan -> lokal
-        statusFilterEl.addEventListener('change', load);
-        approvalFilterEl.addEventListener('change', load);
-        searchEl.addEventListener('input', function () { page = 1; render(); });
-        sortEl.addEventListener('change', function () { page = 1; render(); });
-
-        pagerEl.addEventListener('click', function (e) {
-            var btn = e.target.closest('[data-page]');
-            if (!btn || btn.disabled) return;
-            page = Number(btn.dataset.page) || 1;
-            render();
-        });
-
-        // tombol Reject -> modal wajib alasan
-        feed.addEventListener('click', function (e) {
-            var rejectBtn = e.target.closest('.js-reject');
-            if (rejectBtn) {
-                document.getElementById('rejectTxForm').action = rejectUrlTpl.replace('__TXID__', rejectBtn.dataset.id || '');
-                document.getElementById('rejectTxOrder').textContent = rejectBtn.dataset.order || '-';
-                document.getElementById('rejectTxNote').value = '';
-                if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('rejectTxModal')).show();
-                return;
-            }
-
-            // tombol Detail -> isi modal dari data kartu yang diklik
-            var detailBtn = e.target.closest('.js-detail');
-            if (detailBtn) {
-                var id = Number(detailBtn.dataset.id);
-                var row = rows.find(function (r) { return Number(r.id) === id; });
-                if (!row) return;
-                fillDetail(row);
-                if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('detailTxModal')).show();
-            }
-        });
-
-        function fillDetail(r) {
-            document.getElementById('dtUser').textContent = (r.user_name || '-') + ' (' + (r.username || '-') + ')';
-            document.getElementById('dtEmail').textContent = r.email || '-';
-            document.getElementById('dtOrder').textContent = r.midtrans_order_id || '-';
-            document.getElementById('dtAmount').textContent = rp(r.amount);
-            document.getElementById('dtDays').textContent = r.duration_days ? r.duration_days + ' hari' : '-';
+        function fillDetail(d) {
+            document.getElementById('dtUser').textContent = d.user || '-';
+            document.getElementById('dtEmail').textContent = d.email || '-';
+            document.getElementById('dtOrder').textContent = d.order || '-';
+            document.getElementById('dtAmount').textContent = rp(d.amount);
+            document.getElementById('dtDays').textContent = d.days ? d.days + ' hari' : '-';
             document.getElementById('dtStatus').innerHTML =
-                '<span class="badge text-bg-' + (statusColor[r.status] || 'secondary') + '">' + esc(r.status) + '</span>';
-            document.getElementById('dtApproval').innerHTML = r.approval_status
-                ? '<span class="badge text-bg-' + (approvalColor[r.approval_status] || 'secondary') + '">' + esc(r.approval_label) + '</span>'
+                '<span class="badge text-bg-' + (statusColor[d.status] || 'secondary') + '">' + esc(d.status || '-') + '</span>';
+            document.getElementById('dtApproval').innerHTML = d.approval
+                ? '<span class="badge text-bg-' + (approvalColor[d.approval] || 'secondary') + '">' + esc(d.approvalLabel || d.approval) + '</span>'
                 : '<span class="badge text-bg-light border text-body-secondary">—</span>';
-            document.getElementById('dtMethod').textContent = r.payment_method || '-';
-            document.getElementById('dtCreated').textContent = r.created_at || '-';
-            document.getElementById('dtPaid').textContent = r.paid_at || '-';
-            document.getElementById('dtExpires').textContent = r.expires_at || '-';
-            document.getElementById('dtVip').textContent = r.vip_until || '-';
-            document.getElementById('dtDecider').textContent = r.approval_admin || '-';
-            document.getElementById('dtNote').textContent = r.approval_note || '-';
+            document.getElementById('dtMethod').textContent = d.method || '-';
+            document.getElementById('dtCreated').textContent = d.created || '-';
+            document.getElementById('dtPaid').textContent = d.paid || '-';
+            document.getElementById('dtExpires').textContent = d.expires || '-';
+            document.getElementById('dtVip').textContent = d.vip || '-';
+            document.getElementById('dtDecider').textContent = d.decider || '-';
+            document.getElementById('dtNote').textContent = d.note || '-';
+
+            var history = [];
+            try { history = JSON.parse(d.history || '[]'); } catch (e) { history = []; }
 
             var hist = document.getElementById('dtHistory');
             hist.innerHTML = '';
-            if (!r.history || !r.history.length) {
+            if (!history.length) {
                 hist.innerHTML = '<li class="text-body-secondary">Belum ada tindakan admin.</li>';
                 return;
             }
-            r.history.forEach(function (h) {
+            history.forEach(function (h) {
                 var li = document.createElement('li');
                 li.className = 'border-start border-3 ps-2 mb-2';
                 var head = '<span class="badge text-bg-' + (approvalColor[h.status] || 'secondary') + '">' + esc(h.label) + '</span> ' +
@@ -876,9 +730,6 @@
                 });
             });
         }
-
-        // muat daftar kartu transaksi pertama kali
-        load();
 
         // kalau ada error validasi, buka lagi modal tambah transaksi
         @if($errors->any() && !$errors->has('note'))
