@@ -849,10 +849,10 @@ class PaymentFlowTest extends TestCase
     }
 
     /* ====================================================================
-     |  Dropdown notifikasi: kelompokkan belum / sudah dibaca
+     |  Dropdown notifikasi: tebal utk belum dibaca + ruang samping kiri-kanan
      * ================================================================= */
 
-    public function test_user_notification_dropdown_groups_unread_and_read(): void
+    public function test_user_notification_dropdown_marks_unread_bold_with_side_padding(): void
     {
         $user = $this->makeUser();
 
@@ -865,27 +865,29 @@ class PaymentFlowTest extends TestCase
             'level' => 'info', 'url' => route('vip'),
         ]));
 
-        // tandai yang lama (paling awal) sebagai sudah dibaca
+        // yang lama sudah dibaca
         $user->notifications()->orderBy('id')->first()->update(['read_at' => now()]);
 
         $html = $this->actingAs($user)->get('/vip')->assertOk()->getContent();
 
-        $this->assertStringContainsString('Belum dibaca', $html);
-        $this->assertStringContainsString('Sudah dibaca', $html);
         $this->assertStringContainsString('Notif Baru Belum Dibaca', $html);
         $this->assertStringContainsString('Notif Lama Sudah Dibaca', $html);
 
-        // hanya item BELUM dibaca yang diberi penanda garis biru + tebal
+        // hanya notifikasi yang BELUM dibaca yang tampil tebal
         $this->assertSame(
             1,
-            substr_count($html, 'border-start border-3 border-primary'),
-            'Hanya notifikasi belum dibaca yang boleh ditandai garis biru'
+            substr_count($html, 'dropdown-item px-4 fw-semibold'),
+            'Hanya notifikasi yang belum dibaca yang boleh tebal'
         );
-        $this->assertStringContainsString('1 belum dibaca', $html);
+
+        // item notifikasi & tombol punya ruang samping kiri-kanan (px-4)
+        $this->assertGreaterThanOrEqual(2, substr_count($html, 'dropdown-item px-4'));
+        $this->assertGreaterThanOrEqual(1, substr_count($html, 'dropdown-header px-4'));
+        $this->assertStringContainsString('dropdown-item text-center px-4', $html);
         $this->assertStringContainsString('Tandai semua sudah dibaca', $html);
     }
 
-    public function test_admin_notification_dropdown_groups_unread_and_read(): void
+    public function test_admin_notification_dropdown_marks_unread_bold_with_side_padding(): void
     {
         $admin = $this->makeAdmin();
 
@@ -903,11 +905,11 @@ class PaymentFlowTest extends TestCase
             ->assertOk()
             ->getContent();
 
-        $this->assertStringContainsString('Belum dibaca', $html);
-        $this->assertStringContainsString('Sudah dibaca', $html);
         $this->assertStringContainsString('Pembayaran masuk', $html);
         $this->assertStringContainsString('Pembayaran lama', $html);
-        $this->assertSame(1, substr_count($html, 'border-start border-3 border-primary'));
+        $this->assertSame(1, substr_count($html, 'dropdown-item px-4 fw-semibold'));
+        $this->assertGreaterThanOrEqual(2, substr_count($html, 'dropdown-item px-4'));
+        $this->assertStringContainsString('dropdown-item text-center px-4', $html);
     }
 
     /* ====================================================================
