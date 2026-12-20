@@ -1080,9 +1080,16 @@ class PaymentFlowTest extends TestCase
         $this->assertNotNull($insert, 'INSERT pada transactions harus tercatat di transaction_log');
         $this->assertNull($insert->old_data);
 
-        $inserted = json_decode((string) $insert->new_data, true);
+        $inserted = $this->normalizeSnapshot(json_decode((string) $insert->new_data, true));
         $this->assertSame('pending', $inserted['status']);
         $this->assertSame((int) $tx->id, (int) $inserted['id']);
+
+        // semua kolom transaksi ikut tersalin persis (id, users_id, pembayaran,
+        // durasi, midtrans_order_id, metode, waktu, dst.)
+        $asli = $this->transactionSnapshot($tx->id);
+        ksort($asli);
+        ksort($inserted);
+        $this->assertSame($asli, $inserted, 'Log INSERT harus berisi semua kolom transaksi, sama persis');
 
         // UPDATE -> snapshot lama & baru berbeda
         $tx->update(['status' => Transaction::STATUS_SUCCESS]);
@@ -1094,12 +1101,18 @@ class PaymentFlowTest extends TestCase
 
         $this->assertNotNull($update, 'UPDATE pada transactions harus tercatat di transaction_log');
 
-        $before = json_decode((string) $update->old_data, true);
-        $after = json_decode((string) $update->new_data, true);
+        $before = $this->normalizeSnapshot(json_decode((string) $update->old_data, true));
+        $after = $this->normalizeSnapshot(json_decode((string) $update->new_data, true));
 
         $this->assertSame('pending', $before['status'], 'old_data = status sebelum perubahan');
         $this->assertSame('success', $after['status'], 'new_data = status sesudah perubahan');
         $this->assertSame(15000.0, (float) $after['amount']);
+
+        // new_data = isi transaksi sesudah diubah, sama persis semua kolomnya
+        $sesudah = $this->transactionSnapshot($tx->id);
+        ksort($sesudah);
+        ksort($after);
+        $this->assertSame($sesudah, $after, 'Log UPDATE (new_data) harus sama persis dengan transaksi sesudah diubah');
 
         // DELETE -> jejak penghapusan tetap ada walau baris transaksinya hilang
         $tx->delete();
@@ -1122,12 +1135,95 @@ class PaymentFlowTest extends TestCase
         $this->assertFalse(Schema::hasTable('payment_locks'), 'payment_locks sudah digantikan transaction_log');
     }
 
+    public function test_transaction_log_backfills_transactions_created_before_triggers(): void
+    {
+        $user = $this->makeUser();
+        $tx = $this->makeTransaction($user, [
+            'amount' => 45000,
+            'status' => Transaction::STATUS_SUCCESS,
+        ]);
+
+        // Skema dibuat tanpa guard, jadi tabel dibuang dulu untuk mensimulasikan
+        // database yang belum punya transaction_log (baris log ikut hilang,
+        // transaksinya tetap ada -> persis kondisi "transaksi sebelum trigger")
+        Schema::drop('transaction_log');
+
+        $migration = include database_path('migrations/2026_12_20_000001_transaction_log.php');
+        $migration->up();
+
+        $this->assertTrue(Schema::hasTable('transaction_log'));
+
+        $rows = DB::table('transaction_log')
+            ->where('transaction_id', $tx->id)
+            ->where('action', 'insert')
+            ->get();
+
+        $this->assertCount(1, $rows, 'Transaksi lama harus dapat tepat 1 baris log insert');
+
+        $row = $rows->first();
+        $this->assertNull($row->old_data);
+
+        $log = $this->normalizeSnapshot(json_decode((string) $row->new_data, true));
+        ksort($log);
+
+        // SEMUA kolom transaksi ikut tersalin & nilainya sama persis:
+        // id, users_id, type, amount (pembayaran), duration_days (durasi),
+        // status, payment_method, midtrans_order_id, snap_token, paid_at,
+        // expires_at, created_at, updated_at
+        $asli = $this->transactionSnapshot($tx->id);
+        ksort($asli);
+
+        $this->assertSame($asli, $log, 'new_data harus sama persis dengan isi baris transaksi');
+        $this->assertSame('success', $log['status']);
+        $this->assertSame(
+            $tx->created_at->toDateTimeString(),
+            substr((string) $row->created_at, 0, 19),
+            'Waktu log = waktu transaksi dibuat'
+        );
+
+        // backfill tidak menggandakan: 1 transaksi lama = tepat 1 baris insert,
+        // dan seluruh transaksi lain tetap punya log (baru 1 baris each)
+        $this->assertSame(
+            DB::table('transactions')->count(),
+            DB::table('transaction_log')->where('action', 'insert')->count(),
+            'Setiap transaksi harus punya tepat 1 baris log insert (tanpa duplikat)'
+        );
+    }
+
     /** Order ID transaksi pending milik user (untuk memastikan tidak ikut tampil). */
     private function pendingOrderId(User $user): string
     {
         return Transaction::where('users_id', $user->id)
             ->where('status', Transaction::STATUS_PENDING)
             ->value('midtrans_order_id');
+    }
+
+    /**
+     * Samakan tipe snapshot JSON dengan isi baris transaksi supaya bisa
+     * dibandingkan langsung: id/users_id/durasi -> int, amount -> float
+     * (MySQL mengembalikan decimal sebagai float, SQLite sebagai int).
+     */
+    private function normalizeSnapshot(array $data): array
+    {
+        foreach (['id', 'users_id', 'duration_days'] as $column) {
+            if (array_key_exists($column, $data) && $data[$column] !== null) {
+                $data[$column] = (int) $data[$column];
+            }
+        }
+
+        if (array_key_exists('amount', $data) && $data['amount'] !== null) {
+            $data['amount'] = (float) $data['amount'];
+        }
+
+        return $data;
+    }
+
+    /** Isi baris transaksi (tipe disamakan) untuk dibandingkan dengan log. */
+    private function transactionSnapshot(int $id): array
+    {
+        return $this->normalizeSnapshot(
+            (array) DB::table('transactions')->where('id', $id)->first()
+        );
     }
 
     /* ====================================================================

@@ -24,27 +24,34 @@ use Illuminate\Support\Facades\Schema;
  * Snapshot disimpan sebagai JSON (satu baris per aksi, paling mudah dipindai).
  * Trigger dibuat driver-aware: MySQL/MariaDB memakai JSON_OBJECT(), SQLite
  * memakai json_object() (tes unit jalan di SQLite in-memory).
+ *
+ * BACKFILL: transaksi yang sudah ada sebelum trigger dibuat tidak punya jejak
+ * sama sekali -> di migration ini juga diisi 1 baris action='insert' berisi
+ * isi transaksi saat ini, sehingga transaction_log berisi data yang sama
+ * dengan transactions (hanya transaksi yang belum punya log yang disentuh,
+ * riwayat yang sudah terekam tidak ditimpa).
  */
 return new class extends Migration
 {
     public function up(): void
     {
-        if (! Schema::hasTable('transaction_log')) {
-            Schema::create('transaction_log', function (Blueprint $table) {
-                $table->id();
-                // tanpa FK: baris log harus tetap ada walau transaksinya dihapus
-                $table->unsignedBigInteger('transaction_id');
-                $table->string('action', 10);   // insert | update | delete
-                $table->json('old_data')->nullable();
-                $table->json('new_data')->nullable();
-                $table->timestamp('created_at')->nullable();
+        Schema::create('transaction_log', function (Blueprint $table) {
+            $table->id();
+            // tanpa FK: baris log harus tetap ada walau transaksinya dihapus
+            $table->unsignedBigInteger('transaction_id');
+            $table->string('action', 10);   // insert | update | delete
+            $table->json('old_data')->nullable();
+            $table->json('new_data')->nullable();
+            $table->timestamp('created_at')->nullable();
 
-                $table->index('transaction_id');
-                $table->index('created_at');
-            });
-        }
+            $table->index('transaction_id');
+            $table->index('created_at');
+        });
 
         $this->createTriggers();
+
+        // isi log untuk transaksi yang sudah ada sebelum trigger aktif
+        $this->backfillExistingTransactions();
 
         // payment_locks sudah digantikan transaction_log
         Schema::dropIfExists('payment_locks');
@@ -94,6 +101,68 @@ return new class extends Migration
         $columns = Schema::getColumnListing('transactions');
 
         return array_values(array_filter($columns, fn ($c) => $c !== ''));
+    }
+
+    /* ======================= backfill ======================= */
+
+    /**
+     * Isi yang sama persis dengan trigger:
+     *  - action = 'insert'
+     *  - old_data = NULL
+     *  - new_data = isi baris transaksi saat ini (JSON)
+     *  - created_at = waktu transaksi dibuat
+     *
+     * Hanya transaksi yang belum punya log sama sekali yang disentuh, jadi
+     * riwayat yang sudah terekam trigger tidak pernah ditimpa.
+     */
+    private function backfillExistingTransactions(): void
+    {
+        $wanted = array_flip($this->columns());
+
+        // kumpulkan id lebih dulu supaya aman terhadap perubahan selama chunking
+        $ids = DB::table('transactions')
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')
+                    ->from('transaction_log')
+                    ->whereColumn('transaction_log.transaction_id', 'transactions.id');
+            })
+            ->orderBy('id')
+            ->pluck('id');
+
+        foreach ($ids->chunk(200) as $chunk) {
+            $rows = DB::table('transactions')->whereIn('id', $chunk->all())->get();
+            $insert = [];
+
+            foreach ($rows as $row) {
+                $insert[] = [
+                    'transaction_id' => $row->id,
+                    'action' => 'insert',
+                    'old_data' => null,
+                    'new_data' => $this->snapshotJson(array_intersect_key((array) $row, $wanted)),
+                    'created_at' => $row->created_at ?? now(),
+                ];
+            }
+
+            if ($insert !== []) {
+                DB::table('transaction_log')->insert($insert);
+            }
+        }
+    }
+
+    /** Encode snapshot agar tipenya mendekati JSON_OBJECT() milik trigger. */
+    private function snapshotJson(array $data): string
+    {
+        foreach (['id', 'users_id', 'duration_days'] as $column) {
+            if (array_key_exists($column, $data) && $data[$column] !== null) {
+                $data[$column] = (int) $data[$column];
+            }
+        }
+
+        if (array_key_exists('amount', $data) && $data['amount'] !== null) {
+            $data['amount'] = (float) $data['amount'];
+        }
+
+        return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     /** MySQL/MariaDB: trigger satu-statement (tanpa BEGIN...END). */
