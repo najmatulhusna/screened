@@ -2,7 +2,7 @@
 <html lang="id" data-bs-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>{{ trim($__env->yieldContent('title', 'SCREENED')) }}</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,11 +25,6 @@
                     <span class="navbar-admin-tag">admin</span>
                 @endif
             </a>
-
-            <button class="nav-toggle" type="button" aria-label="Buka menu"
-                aria-expanded="false" aria-controls="navLinks">
-                <span></span><span></span><span></span>
-            </button>
 
             <nav class="nav-menu" id="navLinks">
                 <a href="{{ route('collection') }}"
@@ -59,7 +54,9 @@
                             data-confirm
                             data-title="Logout dari SCREENED?"
                             data-text="Sesi admin kamu akan berakhir dan harus login lagi."
-                            data-submit="Ya, Logout">Logout</button>
+                            data-submit="Ya, Logout" title="Logout" aria-label="Logout">
+                            <i class="bi bi-box-arrow-right d-md-none" aria-hidden="true"></i><span class="d-none d-md-inline">Logout</span>
+                        </button>
                     </form>
                 @elseif(auth()->check())
                     @php
@@ -123,7 +120,9 @@
                             data-confirm
                             data-title="Logout dari SCREENED?"
                             data-text="Kamu akan keluar dan harus login lagi untuk menyimpan progres."
-                            data-submit="Ya, Logout">Logout</button>
+                            data-submit="Ya, Logout" title="Logout" aria-label="Logout">
+                            <i class="bi bi-box-arrow-right d-md-none" aria-hidden="true"></i><span class="d-none d-md-inline">Logout</span>
+                        </button>
                     </form>
                 @else
                     <a href="{{ route('login') }}">Login</a>
@@ -132,6 +131,37 @@
 
         </div>
     </header>
+
+    {{-- Navigasi bawah khusus HP (<= 767px): menggantikan menu hamburger --}}
+    <nav class="mobile-bottom-nav" aria-label="Navigasi utama">
+        <a href="{{ route('collection') }}" class="{{ request()->routeIs('collection', 'watchitem.*') ? 'active' : '' }}"
+            @if(request()->routeIs('collection')) aria-current="page" @endif>
+            <i class="bi bi-film" aria-hidden="true"></i><span>Collection</span>
+        </a>
+        <a href="{{ route('vip') }}" class="{{ request()->routeIs('vip') ? 'active' : '' }}"
+            @if(request()->routeIs('vip')) aria-current="page" @endif>
+            <i class="bi bi-gem" aria-hidden="true"></i><span>VIP</span>
+        </a>
+        @auth
+            <a href="{{ route('favorites') }}" class="{{ request()->routeIs('favorites') ? 'active' : '' }}"
+                @if(request()->routeIs('favorites')) aria-current="page" @endif>
+                <i class="bi bi-heart" aria-hidden="true"></i><span>Favorites</span>
+            </a>
+            <a href="{{ route('statistics') }}" class="{{ request()->routeIs('statistics') ? 'active' : '' }}"
+                @if(request()->routeIs('statistics')) aria-current="page" @endif>
+                <i class="bi bi-bar-chart" aria-hidden="true"></i><span>Statistics</span>
+            </a>
+        @endauth
+        <a href="{{ route('myalbum.index') }}" class="{{ request()->routeIs('myalbum.*') ? 'active' : '' }}"
+            @if(request()->routeIs('myalbum.*')) aria-current="page" @endif>
+            <i class="bi bi-collection-play" aria-hidden="true"></i><span>My Album</span>
+        </a>
+        @if(! auth()->check() && ! session()->has('admin_id'))
+            <a href="{{ route('login') }}" class="{{ request()->routeIs('login', 'register') ? 'active' : '' }}">
+                <i class="bi bi-person-circle" aria-hidden="true"></i><span>Login</span>
+            </a>
+        @endif
+    </nav>
 
 
     <main class="app-content public-content">
@@ -152,30 +182,6 @@
 
     @include('partials.confirm-modal')
 
-    <script>
-        (function () {
-            var header = document.querySelector('.public-navbar');
-            var toggle = document.querySelector('.nav-toggle');
-            if (!header || !toggle) return;
-
-            function setOpen(open) {
-                header.classList.toggle('nav-open', open);
-                toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-            }
-
-            toggle.addEventListener('click', function () {
-                setOpen(!header.classList.contains('nav-open'));
-            });
-
-            header.querySelectorAll('.nav-menu a').forEach(function (link) {
-                link.addEventListener('click', function () { setOpen(false); });
-            });
-
-            window.addEventListener('resize', function () {
-                if (window.innerWidth > 767.98) setOpen(false);
-            });
-        })();
-    </script>
 
     <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.8/dist/umd/popper.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.min.js"></script>

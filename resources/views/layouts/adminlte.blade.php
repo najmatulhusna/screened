@@ -2,7 +2,7 @@
 <html lang="en" data-bs-theme="light">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>{{ trim($__env->yieldContent('title', 'SCREENED')) }}</title>
 
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
@@ -18,7 +18,8 @@
             <div class="container-fluid">
                 <ul class="navbar-nav">
                     @if($hasSidebar)
-                        <li class="nav-item">
+                        {{-- di HP/tablet sidebar diganti navigasi bawah, jadi tombol ini hanya untuk laptop --}}
+                        <li class="nav-item d-none d-lg-block">
                             <a class="nav-link" data-lte-toggle="sidebar" href="#" role="button" aria-label="Toggle sidebar">
                                 <i class="bi bi-list"></i>
                             </a>
@@ -179,6 +180,39 @@
                 </nav>
             </div>
         </aside>
+        @endif
+
+        @if($hasSidebar)
+        {{-- Navigasi bawah HP/tablet (< 992px): menggantikan sidebar --}}
+        <nav class="admin-bottom-nav" aria-label="Navigasi admin">
+            @if(session()->has('admin_id'))
+                <a href="{{ route('admin.dashboard') }}" class="{{ request()->routeIs('admin.dashboard') ? 'active' : '' }}">
+                    <i class="bi bi-speedometer2" aria-hidden="true"></i><span>Dashboard</span>
+                </a>
+                <a href="{{ route('admin.manage') }}" class="{{ request()->routeIs('admin.manage', 'admin.edit') ? 'active' : '' }}">
+                    <i class="bi bi-table" aria-hidden="true"></i><span>Manage</span>
+                </a>
+                <a href="{{ route('admin.add') }}" class="{{ request()->routeIs('admin.add') ? 'active' : '' }}">
+                    <i class="bi bi-plus-circle" aria-hidden="true"></i><span>Add New</span>
+                </a>
+                <a href="{{ route('admin.transactions') }}" class="{{ request()->routeIs('admin.transactions') ? 'active' : '' }}">
+                    <i class="bi bi-receipt" aria-hidden="true"></i><span>Transaction</span>
+                </a>
+                <a href="{{ route('collection') }}">
+                    <i class="bi bi-film" aria-hidden="true"></i><span>Collection</span>
+                </a>
+            @else
+                <a href="{{ route('collection') }}" class="{{ request()->routeIs('collection') ? 'active' : '' }}">
+                    <i class="bi bi-film" aria-hidden="true"></i><span>Collection</span>
+                </a>
+                <a href="{{ route('favorites') }}" class="{{ request()->routeIs('favorites') ? 'active' : '' }}">
+                    <i class="bi bi-star" aria-hidden="true"></i><span>Favorites</span>
+                </a>
+                <a href="{{ route('statistics') }}" class="{{ request()->routeIs('statistics') ? 'active' : '' }}">
+                    <i class="bi bi-bar-chart" aria-hidden="true"></i><span>Statistics</span>
+                </a>
+            @endif
+        </nav>
         @endif
 
         <main class="app-main">

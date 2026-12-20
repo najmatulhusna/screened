@@ -1340,112 +1340,146 @@ body.public-page .public-content .table-responsive {
 
 
 /* =========================================================================
-   HAMBURGER NAVBAR (mobile <= 767px)
-   Desktop/tablet: tombol disembunyikan, menu tampil seperti biasa
+   NAVIGASI BAWAH (HP <= 767px)
+   Menu hamburger diganti bottom navigation bar seperti aplikasi mobile.
+   Header atas tinggal: logo | lonceng, username, logout (ikon).
+   Tablet & laptop: bottom nav disembunyikan, navbar atas seperti biasa.
    ========================================================================= */
 
-.nav-toggle {
+.mobile-bottom-nav {
     display: none;
 }
 
 @media (max-width: 767.98px) {
 
-    /* --- tombol hamburger --- */
-    .nav-toggle {
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        gap: 5px;
-        margin-left: auto;
-        padding: 10px 4px;
-        background: none;
-        border: 0;
-        cursor: pointer;
-        z-index: 2;
-    }
-
-    .nav-toggle span {
-        display: block;
-        width: 24px;
-        height: 2px;
-        border-radius: 2px;
-        background: var(--text-primary);
-        transition: transform .25s ease, opacity .2s ease;
-    }
-
-    .nav-toggle:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 3px;
-        border-radius: 6px;
-    }
-
-    /* --- menu tertutup secara default --- */
-    body.public-page .public-navbar nav.nav-menu,
-    body.public-page .public-navbar div.nav-menu {
-        display: none;
-        flex: 1 1 100%;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0;
-        margin-left: 0;
-        padding: 6px 0 4px;
-        border-top: 1px solid var(--border-color);
+    /* --- header atas: satu baris ringkas --- */
+    body.public-page .public-navbar .public-container {
+        flex-wrap: nowrap;
+        gap: 12px;
     }
 
     body.public-page .public-navbar nav.nav-menu {
-        order: 3;
+        display: none;
     }
 
     body.public-page .public-navbar div.nav-menu {
-        order: 4;
-        padding-bottom: 8px;
-    }
-
-    /* --- terbuka saat tombol diklik --- */
-    body.public-page .public-navbar.nav-open nav.nav-menu,
-    body.public-page .public-navbar.nav-open div.nav-menu {
         display: flex;
+        flex: 0 1 auto;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+        margin-left: auto;
+        padding: 0;
+        border: 0;
+        order: 0;
     }
 
-    /* --- item menu: selebar layar, mudah ditap --- */
-    body.public-page .public-navbar .nav-menu a,
+    body.public-page .public-navbar div.nav-menu > a,
     body.public-page .public-navbar .nav-link-btn {
-        display: block;
-        width: 100%;
-        text-align: left;
-        padding: 11px 2px;
-        font-size: .92rem;
+        padding: 6px 2px;
+        font-size: .85rem;
         border-bottom: 0;
     }
 
-    body.public-page .public-navbar .nav-menu a:hover,
-    body.public-page .public-navbar .nav-menu a.active,
-    body.public-page .public-navbar .nav-link-btn:hover {
-        border-bottom-color: transparent;
+    body.public-page .public-navbar .nav-link-btn .bi {
+        font-size: 1.15rem;
+        line-height: 1;
     }
 
-    body.public-page .public-navbar .nav-menu form {
-        display: block !important;
-        width: 100%;
-        margin: 0;
-    }
-
+    /* username dipendekkan, hitung mundur VIP disembunyikan supaya muat */
     body.public-page .public-navbar .nav-user {
-        align-self: flex-start;
-        margin-top: 6px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        max-width: 150px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-size: .72rem;
+        padding: 3px 10px;
     }
 
-    /* --- animasi garis menjadi X --- */
-    body.public-page .public-navbar.nav-open .nav-toggle span:nth-child(1) {
-        transform: translateY(7px) rotate(45deg);
+    body.public-page .public-navbar .nav-user .vip-countdown {
+        display: none;
     }
 
-    body.public-page .public-navbar.nav-open .nav-toggle span:nth-child(2) {
-        opacity: 0;
+    /* --- bottom navigation --- */
+    body.public-page .mobile-bottom-nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1030;
+        display: flex;
+        align-items: stretch;
+        justify-content: space-around;
+        height: calc(62px + env(safe-area-inset-bottom));
+        padding: 0 4px env(safe-area-inset-bottom);
+        background: rgba(12, 12, 13, .96);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border-top: 1px solid var(--border-color);
+        box-shadow: 0 -6px 18px rgba(0, 0, 0, .35);
     }
 
-    body.public-page .public-navbar.nav-open .nav-toggle span:nth-child(3) {
-        transform: translateY(-7px) rotate(-45deg);
+    body.public-page .mobile-bottom-nav a {
+        position: relative;
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        font-size: .66rem;
+        font-weight: 500;
+        letter-spacing: .02em;
+        color: var(--text-secondary);
+        text-decoration: none;
+        -webkit-tap-highlight-color: transparent;
+        transition: color .2s ease;
+    }
+
+    body.public-page .mobile-bottom-nav a span {
+        max-width: 100%;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    body.public-page .mobile-bottom-nav a .bi {
+        font-size: 1.3rem;
+        line-height: 1;
+    }
+
+    body.public-page .mobile-bottom-nav a.active,
+    body.public-page .mobile-bottom-nav a:hover {
+        color: var(--accent);
+    }
+
+    /* garis emas penanda halaman aktif */
+    body.public-page .mobile-bottom-nav a.active::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 28%;
+        right: 28%;
+        height: 2px;
+        border-radius: 0 0 2px 2px;
+        background: var(--accent);
+    }
+
+    body.public-page .mobile-bottom-nav a:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -4px;
+        border-radius: 10px;
+    }
+
+    /* konten tidak tertutup bottom nav */
+    body.public-page {
+        padding-bottom: calc(62px + env(safe-area-inset-bottom));
     }
 }
 
@@ -2762,22 +2796,14 @@ body.public-page .stats-page .activity-view-all {
 
 @media (max-width: 767.98px) {
 
-    /* navbar publik (hamburger terbuka): lonceng selebar ikonnya saja */
-    body.public-page .public-navbar .dropdown > .nav-link-btn {
-        display: inline-block;
-        width: auto;
-        padding-right: 14px;
-    }
-
-    /* navbar publik (hamburger terbuka): notifikasi tampil di dalam menu */
+    /* navbar publik: menu notifikasi selebar layar, tepat di bawah header */
     body.public-page .public-navbar .dropdown-menu.show {
-        position: static !important;
+        position: fixed !important;
+        inset: 60px 8px auto 8px !important;
         transform: none !important;
-        inset: auto !important;
-        width: 100%;
+        width: auto;
         min-width: 0 !important;
-        max-height: 320px !important;
-        margin-top: .35rem;
+        max-height: min(420px, calc(100vh - 140px)) !important;
     }
 
     /* header admin: lonceng bukan item paling kanan, jadi menu dibuat selebar layar */
@@ -3146,5 +3172,96 @@ body.public-page .stats-page .activity-view-all {
     #manageTable td:last-child form button {
         padding: .35rem .75rem !important;
         font-size: .8rem !important;
+    }
+}
+
+
+/* =========================================================================
+   ADMIN: NAVIGASI BAWAH (HP & tablet < 992px)
+   Sidebar AdminLTE hanya tampil di laptop (sidebar-expand-lg);
+   di bawah itu menu pindah ke bar bawah layar.
+   ========================================================================= */
+
+.admin-bottom-nav {
+    display: none;
+}
+
+@media (max-width: 991.98px) {
+
+    /* sidebar off-canvas tidak dipakai lagi di layar kecil */
+    body.sidebar-expand-lg .app-sidebar,
+    body.sidebar-expand-lg .sidebar-overlay {
+        display: none !important;
+    }
+
+    .admin-bottom-nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1030;
+        display: flex;
+        align-items: stretch;
+        justify-content: space-around;
+        height: calc(62px + env(safe-area-inset-bottom));
+        padding: 0 4px env(safe-area-inset-bottom);
+        background: #1f2430;
+        border-top: 1px solid rgba(255, 255, 255, .08);
+        box-shadow: 0 -6px 18px rgba(0, 0, 0, .18);
+    }
+
+    .admin-bottom-nav a {
+        position: relative;
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 160px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        font-size: .66rem;
+        font-weight: 500;
+        color: #c2c7d0;
+        text-decoration: none;
+        -webkit-tap-highlight-color: transparent;
+        transition: color .2s ease;
+    }
+
+    .admin-bottom-nav a span {
+        max-width: 100%;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .admin-bottom-nav a .bi {
+        font-size: 1.3rem;
+        line-height: 1;
+    }
+
+    .admin-bottom-nav a.active,
+    .admin-bottom-nav a:hover {
+        color: #fff;
+    }
+
+    .admin-bottom-nav a.active::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 26%;
+        right: 26%;
+        height: 3px;
+        border-radius: 0 0 3px 3px;
+        background: #e11d48;
+    }
+
+    .admin-bottom-nav a.active .bi {
+        color: #fb7185;
+    }
+
+    /* konten tidak tertutup bar bawah */
+    body:has(.admin-bottom-nav) .app-main {
+        padding-bottom: calc(62px + env(safe-area-inset-bottom));
     }
 }
