@@ -365,6 +365,11 @@
 
 {{-- ============ MODAL TRAILER ============ --}}
 @if($watchItem->trailer_url)
+@php
+    // Halaman nonton (route 'watch') belum ada: tombol "Nonton" hanya muncul kalau route-nya terdaftar,
+    // supaya halaman detail tidak error 500 untuk judul yang punya trailer.
+    $watchUrl = \Illuminate\Support\Facades\Route::has('watch') ? route('watch', ['id' => $watchItem->id]) : null;
+@endphp
 <div class="modal fade" id="trailerModal" tabindex="-1" aria-labelledby="trailerModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content trailer-content">
@@ -382,10 +387,14 @@
                     {{-- arahan muncul saat trailer selesai --}}
                     <div id="trailerEndCta" class="trailer-end-cta d-none">
                         <div class="text-center">
-                            <p class="mb-3 fw-semibold text-white">Mau nonton versi lengkapnya?</p>
-                            <a href="{{ route('watch', ['id' => $watchItem->id]) }}" class="btn btn-gold">
-                                <i class="bi bi-play-circle-fill"></i> Nonton Full Version
-                            </a>
+                            @if($watchUrl)
+                                <p class="mb-3 fw-semibold text-white">Mau nonton versi lengkapnya?</p>
+                                <a href="{{ $watchUrl }}" class="btn btn-gold">
+                                    <i class="bi bi-play-circle-fill"></i> Nonton Full Version
+                                </a>
+                            @else
+                                <p class="mb-3 fw-semibold text-white">Trailer selesai.</p>
+                            @endif
                             <button type="button" class="btn btn-outline-light btn-sm d-block mx-auto mt-2" id="btnReplayTrailer">
                                 <i class="bi bi-arrow-counterclockwise"></i> Putar Ulang Trailer
                             </button>
@@ -395,11 +404,13 @@
 
                 <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 gap-2">
                     <span class="small text-body-secondary" id="trailerHint">
-                        Trailer gratis &middot; setelah selesai, lanjut nonton full.
+                        Trailer gratis{{ $watchUrl ? ' · setelah selesai, lanjut nonton full.' : '' }}
                     </span>
-                    <a href="{{ route('watch', ['id' => $watchItem->id]) }}" class="btn btn-gold btn-sm">
-                        <i class="bi bi-play-fill"></i> {{ $watchItem->isMovie() ? 'Nonton Film' : 'Nonton Semua' }}
-                    </a>
+                    @if($watchUrl)
+                        <a href="{{ $watchUrl }}" class="btn btn-gold btn-sm">
+                            <i class="bi bi-play-fill"></i> {{ $watchItem->isMovie() ? 'Nonton Film' : 'Nonton Semua' }}
+                        </a>
+                    @endif
                 </div>
             </div>
         </div>
@@ -420,7 +431,7 @@
         var TRAILER_URL = @json(\App\Services\VideoEmbed::toEmbed($watchItem->trailer_url));
         var TRAILER_RAW = @json($watchItem->trailer_url);
         var TRAILER_EMBEDDABLE = @json(\App\Services\VideoEmbed::isEmbeddable(\App\Services\VideoEmbed::toEmbed($watchItem->trailer_url)));
-        var WATCH_URL = @json(route('watch', ['id' => $watchItem->id]));
+        var WATCH_URL = @json(\Illuminate\Support\Facades\Route::has('watch') ? route('watch', ['id' => $watchItem->id]) : null);
 
         var holder = document.getElementById('trailerHolder');
         var endCta = document.getElementById('trailerEndCta');

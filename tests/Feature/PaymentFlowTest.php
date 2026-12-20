@@ -1027,36 +1027,70 @@ class PaymentFlowTest extends TestCase
         $this->assertStringContainsString('type="date" name="tanggal_akhir" value="2026-01-31"', $html);
     }
 
-    public function test_transactions_table_is_paginated_fifteen_rows_per_page(): void
+    public function test_transactions_table_paginates_one_day_per_page(): void
     {
         $admin = $this->makeAdmin();
         $user = $this->makeUser();
 
-        $last = null;
-        for ($i = 0; $i < 16; $i++) {
-            $last = $this->makeTransaction($user, ['midtrans_order_id' => 'VIP-PAGE-'.$i]);
+        // 3 hari berbeda, masing-masing 2 transaksi
+        foreach (['2026-12-18', '2026-12-19', '2026-12-20'] as $day) {
+            for ($i = 0; $i < 2; $i++) {
+                $tx = $this->makeTransaction($user, ['midtrans_order_id' => 'VIP-DAY-' . $day . '-' . $i]);
+
+                // created_at tidak mass-assignable -> set langsung lewat query builder
+                DB::table('transactions')->where('id', $tx->id)
+                    ->update(['created_at' => $day . ' 10:0' . $i . ':00']);
+            }
         }
 
         $session = ['admin_id' => $admin->id];
 
-        // halaman 1: 15 baris + tautan halaman 2
+        // halaman 1 = hari terbaru (20 Des) -> semua transaksi hari itu sekaligus
         $page1 = $this->withSession($session)
             ->get('/admin/transactions')
             ->assertOk()
             ->getContent();
 
-        $this->assertSame(15, substr_count($page1, 'js-detail"'), 'Halaman 1 harus berisi 15 baris');
+        $this->assertSame(2, substr_count($page1, 'js-detail"'), 'Satu halaman = satu hari (2 transaksi)');
+        $this->assertStringContainsString('VIP-DAY-2026-12-20-0', $page1);
+        $this->assertStringNotContainsString('VIP-DAY-2026-12-19-', $page1);
         $this->assertStringContainsString('class="pagination"', $page1);
-        $this->assertStringContainsString('dari 16 transaksi', $page1);
+        $this->assertStringContainsString('Hari ke-1 dari 3', $page1);
+        $this->assertStringContainsString('2 transaksi pada hari ini', $page1);
 
-        // halaman 2: sisa 1 baris
+        // halaman 2 = hari sebelumnya
         $page2 = $this->withSession($session)
             ->get('/admin/transactions?page=2')
             ->assertOk()
             ->getContent();
 
-        $this->assertSame(1, substr_count($page2, 'js-detail"'), 'Halaman 2 harus berisi 1 baris');
-        $this->assertStringContainsString('VIP-PAGE-15', $page2);
+        $this->assertSame(2, substr_count($page2, 'js-detail"'), 'Halaman 2 berisi hari kedua');
+        $this->assertStringContainsString('VIP-DAY-2026-12-19-0', $page2);
+        $this->assertStringNotContainsString('VIP-DAY-2026-12-20-', $page2);
+        $this->assertStringNotContainsString('VIP-DAY-2026-12-18-', $page2);
+        $this->assertStringContainsString('Hari ke-2 dari 3', $page2);
+
+        // halaman 3 = hari terlama
+        $page3 = $this->withSession($session)
+            ->get('/admin/transactions?page=3')
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('VIP-DAY-2026-12-18-0', $page3);
+        $this->assertStringContainsString('Hari ke-3 dari 3', $page3);
+
+        // ?page= di luar rentang -> ditahan di hari terakhir, tidak error
+        $this->withSession($session)
+            ->get('/admin/transactions?page=99')
+            ->assertOk()
+            ->assertSee('VIP-DAY-2026-12-18-0')
+            ->assertSee('Hari ke-3 dari 3');
+
+        // filter tetap berlaku pada pagination per hari (hanya hari dgn transaksi sukses)
+        $this->withSession($session)
+            ->get('/admin/transactions?status=failed')
+            ->assertOk()
+            ->assertSee('Transaksi tidak ditemukan.');
     }
 
     /* ====================================================================

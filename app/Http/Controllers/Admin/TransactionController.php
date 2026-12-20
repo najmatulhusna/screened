@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\VipPackage;
 use App\Services\PaymentNotifier;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -18,7 +19,8 @@ class TransactionController extends Controller
     /**
      * Halaman kelola VIP: paket VIP, antrean verifikasi (approve/reject),
      * tabel data berlangganan & transaksi (filter status/approval/rentang
-     * tanggal, pencarian & pengurutan lewat query string), serta pengaturan
+     * tanggal, pencarian & pengurutan lewat query string; PAGINATION PER HARI —
+     * satu halaman berisi semua transaksi satu tanggal), serta pengaturan
      * Telegram user.
      */
     public function index(Request $request)
@@ -88,17 +90,60 @@ class TransactionController extends Controller
             });
         }
 
-        match ($request->input('sort', 'newest')) {
-            'oldest' => $query->orderBy('created_at'),
-            'amount' => $query->orderByDesc('amount'),
-            default => $query->orderByDesc('created_at'),
+        $sort = $request->input('sort', 'newest');
+
+        // ==== PAGINATION PER HARI ====
+        // Tiap halaman = 1 tanggal (semua transaksi hari itu tampil sekaligus),
+        // jadi daftar halaman diambil dari tanggal-tanggal yang punya transaksi
+        // setelah semua filter (q/status/approval/rentang tanggal) diterapkan.
+        $dates = (clone $query)->toBase()
+            ->selectRaw('DATE(created_at) as tx_date')
+            ->selectRaw('COALESCE(SUM(amount), 0) as day_total')
+            ->groupBy('tx_date')
+            ->when(
+                $sort === 'oldest',
+                fn ($q) => $q->orderBy('tx_date'),
+                fn ($q) => $sort === 'amount'
+                    ? $q->orderByDesc('day_total')   // hari dengan nominal terbesar dulu
+                    : $q->orderByDesc('tx_date')     // hari terbaru dulu
+            )
+            ->pluck('tx_date');
+
+        $totalDays = $dates->count();
+        // ?page= di luar rentang (mis. setelah data dihapus) -> tahan di halaman terakhir
+        $currentPage = $totalDays > 0
+            ? max(1, min((int) $request->input('page', 1), $totalDays))
+            : 1;
+        $currentDay = $totalDays > 0 ? (string) $dates[$currentPage - 1] : null;
+
+        $rowsQuery = (clone $query);
+
+        if ($currentDay !== null) {
+            $rowsQuery->whereRaw('DATE(created_at) = ?', [$currentDay]);
+        }
+
+        // urutkan baris di dalam satu hari
+        match ($sort) {
+            'oldest' => $rowsQuery->orderBy('created_at')->orderBy('id'),
+            'amount' => $rowsQuery->orderByDesc('amount')->orderByDesc('id'),
+            default => $rowsQuery->orderByDesc('created_at')->orderByDesc('id'),
         };
 
-        $transactions = $query->paginate(15)->withQueryString();
+        $dayRows = $rowsQuery->get();
+
+        // paginator buatan tangan: total = jumlah hari, perPage = 1 (1 hari/halaman)
+        $transactions = (new LengthAwarePaginator(
+            $dayRows,
+            $totalDays,
+            1,
+            $currentPage,
+            ['path' => LengthAwarePaginator::resolveCurrentPath()]
+        ))->withQueryString();
 
         return view('admin.transactions', [
             'stats' => $stats,
             'transactions' => $transactions,
+            'currentDay' => $currentDay,
             'packages' => VipPackage::latest()->get(),
             'users' => User::orderByDesc('id')   // user terbaru di atas
                 ->get(['id', 'username', 'name', 'email', 'vip_until', 'telegram_chat_id', 'telegram_verified_at']),

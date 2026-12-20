@@ -21,7 +21,7 @@
 
     {{-- ============ RINGKASAN ============ --}}
     <div class="row g-3 mb-4">
-        <div class="col-sm-6 col-xl-3">
+        <div class="col-6 col-md-4 col-xl">
             <div class="info-box">
                 <span class="info-box-icon bg-success"><i class="bi bi-cash-stack"></i></span>
                 <div class="info-box-content">
@@ -30,7 +30,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-sm-6 col-xl-3">
+        <div class="col-6 col-md-4 col-xl">
             <div class="info-box">
                 <span class="info-box-icon bg-primary"><i class="bi bi-check2-circle"></i></span>
                 <div class="info-box-content">
@@ -39,7 +39,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-sm-6 col-xl-3">
+        <div class="col-6 col-md-4 col-xl">
             <div class="info-box">
                 <span class="info-box-icon bg-warning"><i class="bi bi-hourglass-split"></i></span>
                 <div class="info-box-content">
@@ -48,7 +48,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-sm-6 col-xl-3">
+        <div class="col-6 col-md-4 col-xl">
             <div class="info-box">
                 <span class="info-box-icon bg-orange"><i class="bi bi-search"></i></span>
                 <div class="info-box-content">
@@ -57,7 +57,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-sm-6 col-xl-3">
+        <div class="col-6 col-md-4 col-xl">
             <div class="info-box">
                 <span class="info-box-icon bg-secondary"><i class="bi bi-receipt"></i></span>
                 <div class="info-box-content">
@@ -189,10 +189,10 @@
                             <option value="{{ $statusOption }}" @selected(request('status') === $statusOption)>{{ ucfirst($statusOption) }}</option>
                         @endforeach
                     </select>
-                    <select name="sort" class="form-select form-select-sm" style="max-width: 165px;"
+                    <select name="sort" class="form-select form-select-sm" style="max-width: 175px;"
                         onchange="this.form.submit()" aria-label="Urutkan transaksi">
-                        <option value="newest" @selected(request('sort', 'newest') === 'newest')>Terbaru dulu</option>
-                        <option value="oldest" @selected(request('sort') === 'oldest')>Terlama dulu</option>
+                        <option value="newest" @selected(request('sort', 'newest') === 'newest')>Hari terbaru dulu</option>
+                        <option value="oldest" @selected(request('sort') === 'oldest')>Hari terlama dulu</option>
                         <option value="amount" @selected(request('sort') === 'amount')>Nominal terbesar</option>
                     </select>
                     @if(request()->hasAny(['q', 'status', 'approval', 'tanggal_awal', 'tanggal_akhir']) || request('sort', 'newest') !== 'newest')
@@ -203,6 +203,18 @@
         </div>
 
         <div class="card-body">
+            @if($currentDay)
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div class="fw-semibold">
+                        <i class="bi bi-calendar3"></i>
+                        {{ \Illuminate\Support\Carbon::parse($currentDay)->isoFormat('dddd, D MMMM Y') }}
+                    </div>
+                    <small class="text-body-secondary">
+                        {{ count($transactions) }} transaksi pada hari ini
+                    </small>
+                </div>
+            @endif
+
             <div class="table-responsive">
                 <table id="txTable" class="table table-striped table-hover align-middle mb-0">
                     <thead>
@@ -216,7 +228,7 @@
                             <th>Metode</th>
                             <th>Order ID</th>
                             <th>Dibuat</th>
-                            <th style="width: 240px;">Aksi</th>
+                            <th>Aksi</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -238,7 +250,7 @@
                                 ])->values()->toJson();
                             @endphp
                             <tr>
-                                <td>{{ $transactions->firstItem() + $index }}</td>
+                                <td>{{ $index + 1 }}</td>
                                 <td>
                                     <span class="fw-semibold">{{ $txUser?->username ?? '-' }}</span>
                                     <br><small class="text-body-secondary">{{ $txUser?->email ?? '-' }}</small>
@@ -346,8 +358,11 @@
             @if($transactions->total() > 0)
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
                     <small class="text-body-secondary">
-                        Menampilkan {{ $transactions->firstItem() }}–{{ $transactions->lastItem() }}
-                        dari {{ $transactions->total() }} transaksi
+                        Hari ke-{{ $transactions->currentPage() }} dari {{ $transactions->lastPage() }}
+                        &middot; {{ count($transactions) }} transaksi
+                        @if($currentDay)
+                            &middot; {{ \Illuminate\Support\Carbon::parse($currentDay)->format('d M Y') }}
+                        @endif
                     </small>
                     {{ $transactions->links('pagination::bootstrap-5') }}
                 </div>

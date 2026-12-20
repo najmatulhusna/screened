@@ -24,7 +24,7 @@
                             </a>
                         </li>
                     @endif
-                    <li class="nav-item d-none d-md-block">
+                    <li class="nav-item">
                         <a href="{{ route('admin.dashboard') }}" class="nav-link">
                             <i class="bi bi-film me-1"></i> SCREENED
                         </a>

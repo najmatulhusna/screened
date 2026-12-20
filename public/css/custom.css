@@ -1583,50 +1583,81 @@ body.public-page .public-content .table-responsive {
         grid-column: span 6;
     }
 
-    /* baris 1 : search (6) | types (3) | genres (3) */
+    /* baris 1 : search penuh */
     .app-content form[method="GET"] > .row > div:nth-child(1) {
+        grid-column: 1 / -1;
+    }
+
+    /* baris 2 : types (6) | genres (6) */
+    .app-content form[method="GET"] > .row > div:nth-child(2),
+    .app-content form[method="GET"] > .row > div:nth-child(3) {
         grid-column: span 6;
     }
 
-    .app-content form[method="GET"] > .row > div:nth-child(2) {
-        grid-column: span 3;
-    }
-
-    .app-content form[method="GET"] > .row > div:nth-child(3) {
-        grid-column: span 3;
-    }
-
-    /* baris 2 : year (2) | sort (4) | apply+reset (6) */
+    /* baris 3 : year (4) | sort (8) */
     .app-content form[method="GET"] > .row > div:nth-child(4) {
-        grid-column: span 2;
-    }
-
-    .app-content form[method="GET"] > .row > div:nth-child(5) {
         grid-column: span 4;
     }
 
+    .app-content form[method="GET"] > .row > div:nth-child(5) {
+        grid-column: span 8;
+    }
+
+    /* baris 4 : apply + reset selebar layar */
     .app-content form[method="GET"] > .row > div:nth-child(6) {
-        grid-column: span 6;
+        grid-column: 1 / -1;
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: .5rem;
     }
 
-    /* teks input dikecilkan supaya muat */
+    /* teks tetap terbaca tanpa memicu zoom otomatis iOS */
     .app-content form[method="GET"] .form-control,
     .app-content form[method="GET"] .form-select {
-        font-size: .78rem;
-        padding-inline: .6rem;
+        font-size: .88rem;
+        padding-inline: .75rem;
+    }
+
+    .app-content form[method="GET"] .form-select {
+        padding-right: 2rem;
     }
 
     .app-content form[method="GET"] .input-group-text {
-        padding-inline: .55rem;
+        padding-inline: .7rem;
     }
 
     .app-content form[method="GET"] .row > div:last-child .btn {
-        font-size: .72rem;
-        padding: .35rem .4rem;
+        font-size: .85rem;
+        padding: .5rem .6rem;
         white-space: nowrap;
+    }
+}
+
+/* --- My Album: kolom ke-4 = Watch Status (lebih panjang dari Year) --- */
+@media (min-width: 992px) {
+    .app-content .album-filters form[method="GET"] > .row > div:nth-child(4) {
+        flex: 0 0 140px;
+    }
+
+    .app-content .album-filters form[method="GET"] > .row > div:nth-child(5) {
+        flex: 0 0 120px;
+    }
+}
+
+@media (min-width: 768px) and (max-width: 991.98px) {
+    .app-content .album-filters form[method="GET"] > .row > div:nth-child(4) {
+        grid-column: 1 / 4;
+    }
+
+    .app-content .album-filters form[method="GET"] > .row > div:nth-child(5) {
+        grid-column: 4 / 7;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .app-content .album-filters form[method="GET"] > .row > div:nth-child(4),
+    .app-content .album-filters form[method="GET"] > .row > div:nth-child(5) {
+        grid-column: span 6;
     }
 }
 
@@ -2708,3 +2739,412 @@ body.public-page .stats-page .activity-view-all {
     }
 }
 
+
+
+/* =========================================================================
+   ADMIN PANEL (AdminLTE) — RESPONSIVE
+   Layar lebar (>=1440) : tabel transaksi muat tanpa geser, tombol aksi ditumpuk
+   Laptop/Tablet (<=1439): tabel transaksi jadi kartu (grid), filter jadi grid (<=991)
+   HP     (<=767) : tabel item & transaksi jadi kartu 1 kolom
+   ========================================================================= */
+
+/* --- dropdown notifikasi tidak melebihi lebar layar --- */
+.app-header .dropdown-menu,
+.public-navbar .dropdown-menu {
+    min-width: min(340px, calc(100vw - 16px)) !important;
+    max-width: calc(100vw - 16px);
+}
+
+.app-header .dropdown-menu .dropdown-item,
+.public-navbar .dropdown-menu .dropdown-item {
+    white-space: normal;
+}
+
+@media (max-width: 767.98px) {
+
+    /* navbar publik (hamburger terbuka): lonceng selebar ikonnya saja */
+    body.public-page .public-navbar .dropdown > .nav-link-btn {
+        display: inline-block;
+        width: auto;
+        padding-right: 14px;
+    }
+
+    /* navbar publik (hamburger terbuka): notifikasi tampil di dalam menu */
+    body.public-page .public-navbar .dropdown-menu.show {
+        position: static !important;
+        transform: none !important;
+        inset: auto !important;
+        width: 100%;
+        min-width: 0 !important;
+        max-height: 320px !important;
+        margin-top: .35rem;
+    }
+
+    /* header admin: lonceng bukan item paling kanan, jadi menu dibuat selebar layar */
+    .app-header .dropdown-menu.show {
+        position: fixed !important;
+        top: 3.5rem !important;
+        left: 8px !important;
+        right: 8px !important;
+        inset: 3.5rem 8px auto 8px !important;
+        transform: none !important;
+        width: auto;
+        min-width: 0 !important;
+    }
+}
+
+/* --- ringkasan (info-box) --- */
+.app-main .info-box {
+    min-height: 0;
+    height: 100%;
+}
+
+.app-main .info-box-content {
+    min-width: 0;
+}
+
+.app-main .info-box-text {
+    white-space: normal;
+    line-height: 1.25;
+}
+
+/* --- header kartu berisi filter: judul di atas, filter selebar kartu --- */
+.app-main .card-header:has(.card-tools form) {
+    display: block;
+}
+
+.app-main .card-header:has(.card-tools form) .card-title {
+    float: none;
+}
+
+.app-main .card-header .card-tools:has(form) {
+    float: none;
+    width: 100%;
+    margin: .6rem 0 0;
+}
+
+/* --- tabel transaksi: Order ID 2 baris, bukan per huruf --- */
+#txTable code {
+    display: inline-block;
+    max-width: 11.5rem;
+    word-break: break-all;
+    font-size: .72rem;
+    line-height: 1.35;
+}
+
+/* kolom aksi: tombol ditumpuk rapi, tidak memakan lebar 240px */
+#txTable td:last-child {
+    min-width: 112px;
+}
+
+#txTable td:last-child .btn,
+#txTable td:last-child form {
+    display: block;
+    width: 100%;
+}
+
+#txTable td:last-child .btn {
+    margin-bottom: .3rem;
+    white-space: nowrap;
+}
+
+#txTable td:last-child form:last-child .btn {
+    margin-bottom: 0;
+}
+
+@media (min-width: 1440px) {
+    #txTable td:nth-child(8) {
+        min-width: 10rem;
+    }
+
+    /* "Dibuat" boleh 2 baris supaya kolom aksi tetap terlihat */
+    #txTable td:nth-child(9) {
+        white-space: normal !important;
+        min-width: 7.5rem;
+    }
+}
+
+/* laptop sedang: kolom Metode disembunyikan (tetap ada di modal Detail) */
+@media (min-width: 1440px) and (max-width: 1599.98px) {
+    #txTable th:nth-child(7),
+    #txTable td:nth-child(7) {
+        display: none;
+    }
+
+    #txTable {
+        font-size: .85rem;
+    }
+
+    #txTable > :not(caption) > * > * {
+        padding: .5rem .4rem;
+    }
+}
+
+/* --- TABLET & HP (<= 991.98px) --- */
+@media (max-width: 991.98px) {
+
+    .app-main .card-tools form.d-flex {
+        display: grid !important;
+        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+        gap: .5rem !important;
+    }
+
+    .app-main .card-tools form .form-control,
+    .app-main .card-tools form .form-select {
+        max-width: none !important;
+        width: 100%;
+    }
+
+    .app-main .card-header > input[type="search"] {
+        max-width: none !important;
+        flex: 1 1 100%;
+    }
+
+}
+
+/* tabel transaksi -> kartu (sampai laptop 1439px, karena ada sidebar 250px) */
+@media (max-width: 1439.98px) {
+
+    /* tabel transaksi -> kartu */
+    #txTable,
+    #txTable tbody {
+        display: block;
+        width: 100%;
+    }
+
+    #txTable thead {
+        display: none;
+    }
+
+    #txTable tbody {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: .75rem;
+    }
+
+    #txTable tr {
+        display: block;
+        border: 1px solid var(--bs-border-color);
+        border-radius: .6rem;
+        padding: .5rem .85rem;
+        background: var(--bs-body-bg);
+    }
+
+    #txTable td {
+        display: block;
+        position: relative;
+        padding: .35rem 0 .35rem 6.2rem;
+        border: 0;
+        box-shadow: none !important;
+        background: transparent !important;
+        min-height: 1.9rem;
+        text-align: left;
+    }
+
+    #txTable td + td {
+        border-top: 1px dashed var(--bs-border-color-translucent);
+    }
+
+    #txTable td::before {
+        position: absolute;
+        left: 0;
+        top: .45rem;
+        width: 5.8rem;
+        font-size: .72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: .03em;
+        color: var(--bs-secondary-color);
+    }
+
+    #txTable td:nth-child(1)::before { content: "No"; }
+    #txTable td:nth-child(2)::before { content: "User"; }
+    #txTable td:nth-child(3)::before { content: "Harga"; }
+    #txTable td:nth-child(4)::before { content: "Berlaku"; }
+    #txTable td:nth-child(5)::before { content: "Status"; }
+    #txTable td:nth-child(6)::before { content: "Approval"; }
+    #txTable td:nth-child(7)::before { content: "Metode"; }
+    #txTable td:nth-child(8)::before { content: "Order ID"; }
+    #txTable td:nth-child(9)::before { content: "Dibuat"; }
+    #txTable td:nth-child(10)::before { content: "Aksi"; }
+
+    #txTable td[colspan] {
+        padding-left: 0;
+        text-align: center;
+    }
+
+    #txTable td[colspan]::before {
+        content: none;
+    }
+
+    #txTable code {
+        max-width: 100%;
+    }
+
+    /* aksi: tombol berjajar & membungkus */
+    #txTable td:last-child {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .35rem;
+        min-width: 0;
+    }
+
+    #txTable td:last-child .btn,
+    #txTable td:last-child form {
+        display: inline-block;
+        width: auto;
+        margin: 0;
+    }
+}
+
+/* --- HP (<= 767.98px) --- */
+@media (max-width: 767.98px) {
+
+    /* header admin & judul halaman lebih ringkas */
+    .app-main .app-content > .container-fluid > .container-fluid {
+        padding-inline: 0;
+    }
+
+    .app-main h1.h3 {
+        font-size: 1.35rem;
+    }
+
+    .app-header .nav-link {
+        padding-inline: .5rem;
+    }
+
+    /* info-box: ikon lebih kecil supaya muat 2 kolom */
+    .app-main .info-box {
+        padding: .5rem;
+    }
+
+    .app-main .info-box .info-box-icon {
+        width: 44px;
+        height: 44px;
+        font-size: 1.25rem;
+    }
+
+    .app-main .info-box .info-box-content {
+        padding: 0 .5rem;
+    }
+
+    .app-main .info-box-text {
+        font-size: .8rem;
+    }
+
+    /* datatables: kontrol atas/bawah selebar layar */
+    .app-main .dataTables_wrapper .dataTables_length,
+    .app-main .dataTables_wrapper .dataTables_filter,
+    .app-main .dataTables_wrapper .dataTables_info,
+    .app-main .dataTables_wrapper .dataTables_paginate {
+        float: none;
+        text-align: left;
+        margin-bottom: .5rem;
+    }
+
+    .app-main .dataTables_wrapper .dataTables_filter label {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        width: 100%;
+    }
+
+    .app-main .dataTables_wrapper .dataTables_filter input {
+        flex: 1 1 auto;
+        margin-left: 0;
+    }
+
+    /* tabel item (Manage) -> kartu */
+    #manageTable,
+    #manageTable tbody {
+        display: block;
+        width: 100% !important;
+    }
+
+    #manageTable thead {
+        display: none;
+    }
+
+    #manageTable tr {
+        display: block;
+        position: relative;
+        border: 1px solid var(--bs-border-color);
+        border-radius: .6rem;
+        padding: .5rem .85rem;
+        margin-bottom: .75rem;
+        background: var(--bs-body-bg);
+    }
+
+    #manageTable td {
+        display: block;
+        position: relative;
+        padding: .3rem 0 .3rem 5.2rem;
+        border: 0;
+        box-shadow: none !important;
+        background: transparent !important;
+        min-height: 1.8rem;
+        text-align: left;
+    }
+
+    #manageTable td::before {
+        position: absolute;
+        left: 0;
+        top: .4rem;
+        width: 4.9rem;
+        font-size: .72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: .03em;
+        color: var(--bs-secondary-color);
+    }
+
+    /* checkbox & nomor di pojok kanan atas kartu */
+    #manageTable td:nth-child(1) {
+        position: absolute;
+        top: .55rem;
+        right: .85rem;
+        padding: 0;
+        min-height: 0;
+        z-index: 1;
+    }
+
+    #manageTable td:nth-child(2) {
+        padding-left: 0;
+        font-size: .75rem;
+        color: var(--bs-secondary-color);
+    }
+
+    #manageTable td:nth-child(2)::before {
+        content: "#";
+        position: static;
+        width: auto;
+    }
+
+    #manageTable td:nth-child(3) {
+        padding-left: 0;
+        padding-right: 2rem;
+        font-weight: 600;
+        font-size: 1rem;
+    }
+
+    #manageTable td:nth-child(4)::before { content: "Type"; }
+    #manageTable td:nth-child(5)::before { content: "Year"; }
+    #manageTable td:nth-child(6)::before { content: "Genre"; }
+    #manageTable td:nth-child(7)::before { content: "Rating"; }
+    #manageTable td:nth-child(8)::before { content: "Aksi"; top: .55rem; }
+
+    #manageTable td.dataTables_empty {
+        padding-left: 0;
+        text-align: center;
+    }
+
+    #manageTable td.dataTables_empty::before {
+        content: none;
+    }
+
+    #manageTable td:last-child .btn-edit,
+    #manageTable td:last-child form button {
+        padding: .35rem .75rem !important;
+        font-size: .8rem !important;
+    }
+}
