@@ -67,6 +67,6 @@ class SchemaRepairTest extends TestCase
         $migration->up();   // idempoten: boleh dipanggil berulang
 
         $this->assertTrue(Schema::hasTable('payment_approvals'));
-        $this->assertTrue(Schema::hasTable('payment_locks'));
+        $this->assertTrue(Schema::hasTable('transaction_log'));
     }
 }

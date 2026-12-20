@@ -5,20 +5,21 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\PaymentApproval;
-use App\Models\PaymentLock;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\VipPackage;
 use App\Services\PaymentNotifier;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class TransactionController extends Controller
 {
     /**
      * Halaman kelola VIP: paket VIP, antrean verifikasi (approve/reject),
-     * tabel data berlangganan & transaksi (filter status/approval, pencarian
-     * & pengurutan lewat query string), serta pengaturan Telegram user.
+     * tabel data berlangganan & transaksi (filter status/approval/rentang
+     * tanggal, pencarian & pengurutan lewat query string), serta pengaturan
+     * Telegram user.
      */
     public function index(Request $request)
     {
@@ -61,6 +62,19 @@ class TransactionController extends Controller
             'none' => $query->whereDoesntHave('approvals'),
             default => null,
         };
+
+        // filter rentang tanggal transaksi (tanggal_awal & tanggal_akhir):
+        // transaksi masuk di rentang [awal 00:00:00 .. akhir 23:59:59]
+        $dateFrom = $this->parseDate($request->input('tanggal_awal'));
+        $dateTo = $this->parseDate($request->input('tanggal_akhir'));
+
+        if ($dateFrom !== null) {
+            $query->where('created_at', '>=', $dateFrom->copy()->startOfDay());
+        }
+
+        if ($dateTo !== null) {
+            $query->where('created_at', '<=', $dateTo->copy()->endOfDay());
+        }
 
         // pencarian: order ID / username / email
         if ($request->filled('q')) {
@@ -272,11 +286,10 @@ class TransactionController extends Controller
         $previousUntil = $wasVip ? $user->vip_until->format('d M Y H:i') : null;
 
         // Hapus transaksi + anaknya dalam satu transaksi DB.
-        // DB produksi lama: FK payment_approvals/payment_locks mungkin belum
-        // ON DELETE CASCADE -> baris anak dihapus manual supaya tidak error 1451.
+        // DB produksi lama: FK payment_approvals mungkin belum ON DELETE
+        // CASCADE -> baris anak dihapus manual supaya tidak error 1451.
         DB::transaction(function () use ($transaction) {
             PaymentApproval::where('transaction_id', $transaction->id)->delete();
-            PaymentLock::where('transaction_id', $transaction->id)->delete();
 
             $transaction->delete();
         });
@@ -327,5 +340,25 @@ class TransactionController extends Controller
     private function actorName(): string
     {
         return Admin::find(session('admin_id'))?->username ?: 'Admin';
+    }
+
+    /**
+     * Parse input date type HTML (YYYY-MM-DD) menjadi Carbon.
+     * Nilai kosong / format tidak valid diabaikan (null) supaya filter
+     * tidak mematikan seluruh daftar transaksi.
+     */
+    private function parseDate(mixed $value): ?Carbon
+    {
+        $value = trim((string) $value);
+
+        if ($value === '' || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+            return null;
+        }
+
+        try {
+            return Carbon::createFromFormat('Y-m-d', $value)->startOfDay();
+        } catch (\Throwable) {
+            return null; // mis. 2026-13-45
+        }
     }
 }

@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Models\PaymentApproval;
-use App\Models\PaymentLock;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Notifications\AdminPaymentNotification;
@@ -15,6 +14,7 @@ use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
@@ -748,17 +748,12 @@ class PaymentFlowTest extends TestCase
         $user = $this->makeUser(['vip_until' => now()->addDays(5)]);
         $transaction = $this->makeTransaction($user, ['status' => Transaction::STATUS_SUCCESS]);
 
-        // anak transaksi (antrean verifikasi + lock) ikut menempel di DB produksi
+        // anak transaksi (antrean verifikasi) ikut menempel di DB produksi
         PaymentApproval::create([
             'transaction_id' => $transaction->id,
             'status' => PaymentApproval::STATUS_PENDING,
             'source' => 'user',
             'note' => 'Laporan user',
-        ]);
-        PaymentLock::create([
-            'transaction_id' => $transaction->id,
-            'lock_type' => PaymentLock::TYPE_PAYMENT,
-            'expires_at' => now()->addMinutes(2),
         ]);
 
         // error 1451 "Cannot delete or update a parent row" tidak boleh terjadi
@@ -770,7 +765,12 @@ class PaymentFlowTest extends TestCase
         $this->assertNull($user->fresh()->vip_until, 'Hapus transaksi berbayar harus ikut mencabut VIP');
         $this->assertDatabaseMissing('transactions', ['id' => $transaction->id]);
         $this->assertDatabaseMissing('payment_approvals', ['transaction_id' => $transaction->id]);
-        $this->assertDatabaseMissing('payment_locks', ['transaction_id' => $transaction->id]);
+
+        // trigger SQL tetap mencatat jejak penghapusan (log tanpa FK)
+        $this->assertDatabaseHas('transaction_log', [
+            'transaction_id' => $transaction->id,
+            'action' => 'delete',
+        ]);
     }
 
     /* ====================================================================
@@ -978,6 +978,148 @@ class PaymentFlowTest extends TestCase
             ->get('/admin/transactions?q=tidak-ada-order-begini')
             ->assertOk()
             ->assertSee('Transaksi tidak ditemukan.');
+    }
+
+    public function test_transactions_table_filters_by_date_range(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+
+        $old = $this->makeTransaction($user, ['midtrans_order_id' => 'VIP-DATE-OLD']);
+        $new = $this->makeTransaction($user, ['midtrans_order_id' => 'VIP-DATE-NEW']);
+
+        // created_at tidak mass-assignable -> set langsung lewat query builder
+        DB::table('transactions')->where('id', $old->id)
+            ->update(['created_at' => '2026-01-10 10:00:00']);
+        DB::table('transactions')->where('id', $new->id)
+            ->update(['created_at' => '2026-06-15 10:00:00']);
+
+        $session = ['admin_id' => $admin->id];
+
+        // rentang Januari -> hanya transaksi lama yang tampil
+        $this->withSession($session)
+            ->get('/admin/transactions?tanggal_awal=2026-01-01&tanggal_akhir=2026-01-31')
+            ->assertOk()
+            ->assertSee($old->midtrans_order_id)
+            ->assertDontSee($new->midtrans_order_id, false);
+
+        // awal = akhir (hari yang sama) -> tetap masuk (s.d. 23:59:59)
+        $this->withSession($session)
+            ->get('/admin/transactions?tanggal_awal=2026-06-15&tanggal_akhir=2026-06-15')
+            ->assertOk()
+            ->assertSee($new->midtrans_order_id)
+            ->assertDontSee($old->midtrans_order_id, false);
+
+        // rentang tanpa data -> empty state, tombol Reset tetap ada
+        $this->withSession($session)
+            ->get('/admin/transactions?tanggal_awal=2027-01-01&tanggal_akhir=2027-01-31')
+            ->assertOk()
+            ->assertSee('Transaksi tidak ditemukan.')
+            ->assertSee('Reset');
+
+        // input date & keterangannya dirender di form filter
+        $html = $this->withSession($session)
+            ->get('/admin/transactions?tanggal_awal=2026-01-01&tanggal_akhir=2026-01-31')
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('type="date" name="tanggal_awal" value="2026-01-01"', $html);
+        $this->assertStringContainsString('type="date" name="tanggal_akhir" value="2026-01-31"', $html);
+    }
+
+    public function test_transactions_table_is_paginated_fifteen_rows_per_page(): void
+    {
+        $admin = $this->makeAdmin();
+        $user = $this->makeUser();
+
+        $last = null;
+        for ($i = 0; $i < 16; $i++) {
+            $last = $this->makeTransaction($user, ['midtrans_order_id' => 'VIP-PAGE-'.$i]);
+        }
+
+        $session = ['admin_id' => $admin->id];
+
+        // halaman 1: 15 baris + tautan halaman 2
+        $page1 = $this->withSession($session)
+            ->get('/admin/transactions')
+            ->assertOk()
+            ->getContent();
+
+        $this->assertSame(15, substr_count($page1, 'js-detail"'), 'Halaman 1 harus berisi 15 baris');
+        $this->assertStringContainsString('class="pagination"', $page1);
+        $this->assertStringContainsString('dari 16 transaksi', $page1);
+
+        // halaman 2: sisa 1 baris
+        $page2 = $this->withSession($session)
+            ->get('/admin/transactions?page=2')
+            ->assertOk()
+            ->getContent();
+
+        $this->assertSame(1, substr_count($page2, 'js-detail"'), 'Halaman 2 harus berisi 1 baris');
+        $this->assertStringContainsString('VIP-PAGE-15', $page2);
+    }
+
+    /* ====================================================================
+     |  transaction_log (trigger SQL pada tabel transactions)
+     * ================================================================= */
+
+    public function test_transaction_log_trigger_records_insert_update_and_delete(): void
+    {
+        $user = $this->makeUser();
+        $tx = $this->makeTransaction($user, [
+            'amount' => 15000,
+            'status' => Transaction::STATUS_PENDING,
+        ]);
+
+        // INSERT -> 1 baris log berisi isi baris (tanpa old_data)
+        $insert = DB::table('transaction_log')
+            ->where('transaction_id', $tx->id)
+            ->where('action', 'insert')
+            ->first();
+
+        $this->assertNotNull($insert, 'INSERT pada transactions harus tercatat di transaction_log');
+        $this->assertNull($insert->old_data);
+
+        $inserted = json_decode((string) $insert->new_data, true);
+        $this->assertSame('pending', $inserted['status']);
+        $this->assertSame((int) $tx->id, (int) $inserted['id']);
+
+        // UPDATE -> snapshot lama & baru berbeda
+        $tx->update(['status' => Transaction::STATUS_SUCCESS]);
+
+        $update = DB::table('transaction_log')
+            ->where('transaction_id', $tx->id)
+            ->where('action', 'update')
+            ->first();
+
+        $this->assertNotNull($update, 'UPDATE pada transactions harus tercatat di transaction_log');
+
+        $before = json_decode((string) $update->old_data, true);
+        $after = json_decode((string) $update->new_data, true);
+
+        $this->assertSame('pending', $before['status'], 'old_data = status sebelum perubahan');
+        $this->assertSame('success', $after['status'], 'new_data = status sesudah perubahan');
+        $this->assertSame(15000.0, (float) $after['amount']);
+
+        // DELETE -> jejak penghapusan tetap ada walau baris transaksinya hilang
+        $tx->delete();
+
+        $this->assertDatabaseMissing('transactions', ['id' => $tx->id]);
+
+        $delete = DB::table('transaction_log')
+            ->where('transaction_id', $tx->id)
+            ->where('action', 'delete')
+            ->first();
+
+        $this->assertNotNull($delete, 'Jejak hapus harus tetap tersimpan (transaction_log tanpa FK)');
+        $this->assertSame('success', json_decode((string) $delete->old_data, true)['status']);
+        $this->assertNull($delete->new_data);
+    }
+
+    public function test_payment_locks_table_is_replaced_by_transaction_log(): void
+    {
+        $this->assertTrue(Schema::hasTable('transaction_log'));
+        $this->assertFalse(Schema::hasTable('payment_locks'), 'payment_locks sudah digantikan transaction_log');
     }
 
     /** Order ID transaksi pending milik user (untuk memastikan tidak ikut tampil). */

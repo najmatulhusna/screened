@@ -169,6 +169,12 @@
                 <form method="GET" action="{{ route('admin.transactions') }}" class="d-flex flex-wrap gap-2">
                     <input type="search" name="q" value="{{ request('q') }}" class="form-control form-control-sm"
                         style="max-width: 190px;" placeholder="Cari user / order ID">
+                    <input type="date" name="tanggal_awal" value="{{ request('tanggal_awal') }}"
+                        class="form-control form-control-sm" style="max-width: 155px;"
+                        aria-label="Tanggal awal" title="Tanggal awal" onchange="this.form.submit()">
+                    <input type="date" name="tanggal_akhir" value="{{ request('tanggal_akhir') }}"
+                        class="form-control form-control-sm" style="max-width: 155px;"
+                        aria-label="Tanggal akhir" title="Tanggal akhir" onchange="this.form.submit()">
                     <select name="approval" class="form-select form-select-sm" style="max-width: 190px;"
                         onchange="this.form.submit()">
                         <option value="">Semua Approval</option>
@@ -189,7 +195,7 @@
                         <option value="oldest" @selected(request('sort') === 'oldest')>Terlama dulu</option>
                         <option value="amount" @selected(request('sort') === 'amount')>Nominal terbesar</option>
                     </select>
-                    @if(request()->hasAny(['q', 'status', 'approval']) || request('sort', 'newest') !== 'newest')
+                    @if(request()->hasAny(['q', 'status', 'approval', 'tanggal_awal', 'tanggal_akhir']) || request('sort', 'newest') !== 'newest')
                         <a href="{{ route('admin.transactions') }}" class="btn btn-sm btn-outline-secondary">Reset</a>
                     @endif
                 </form>
@@ -329,7 +335,7 @@
                         @empty
                             <tr>
                                 <td colspan="10" class="text-center text-body-secondary py-3">
-                                    {{ request()->hasAny(['q', 'status', 'approval']) ? 'Transaksi tidak ditemukan.' : 'Belum ada transaksi.' }}
+                                    {{ request()->hasAny(['q', 'status', 'approval', 'tanggal_awal', 'tanggal_akhir']) ? 'Transaksi tidak ditemukan.' : 'Belum ada transaksi.' }}
                                 </td>
                             </tr>
                         @endforelse
