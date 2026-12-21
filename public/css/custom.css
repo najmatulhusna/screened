@@ -1350,7 +1350,20 @@ body.public-page .public-content .table-responsive {
     display: none;
 }
 
-@media (max-width: 767.98px) {
+/* HP portrait (<= 767px) + HP landscape (lebar <= 991px tapi tinggi <= 500px) */
+@media (max-width: 767.98px), (max-width: 991.98px) and (max-height: 500px) {
+
+    /* navbar publik: menu notifikasi selebar layar, tepat di bawah header */
+    body.public-page .public-navbar .dropdown-menu.show {
+        position: fixed !important;
+        inset: 60px 8px auto 8px !important;
+        transform: none !important;
+        width: auto;
+        min-width: 0 !important;
+        max-height: min(480px, calc(100vh - 130px)) !important;
+        max-height: min(480px, calc(100dvh - 130px)) !important;
+    }
+
 
     /* --- header atas: satu baris ringkas --- */
     body.public-page .public-navbar .public-container {
@@ -1480,6 +1493,34 @@ body.public-page .public-content .table-responsive {
     /* konten tidak tertutup bottom nav */
     body.public-page {
         padding-bottom: calc(62px + env(safe-area-inset-bottom));
+    }
+}
+
+
+/* HP landscape: bottom bar lebih tipis (ikon & label sejajar) supaya konten lega */
+@media (max-width: 991.98px) and (max-height: 500px) {
+    body.public-page .mobile-bottom-nav {
+        height: calc(48px + env(safe-area-inset-bottom));
+        padding-left: max(8px, env(safe-area-inset-left));
+        padding-right: max(8px, env(safe-area-inset-right));
+    }
+
+    body.public-page .mobile-bottom-nav a {
+        flex-direction: row;
+        gap: 6px;
+        font-size: .75rem;
+    }
+
+    body.public-page .mobile-bottom-nav a .bi {
+        font-size: 1.1rem;
+    }
+
+    body.public-page {
+        padding-bottom: calc(48px + env(safe-area-inset-bottom));
+    }
+
+    body.public-page .public-navbar {
+        padding: 8px 0;
     }
 }
 
@@ -2794,17 +2835,62 @@ body.public-page .stats-page .activity-view-all {
     white-space: normal;
 }
 
-@media (max-width: 767.98px) {
+/* tinggi menu notifikasi selalu muat di layar (termasuk HP landscape) */
+.app-header .dropdown-menu,
+.public-navbar .dropdown-menu {
+    max-height: min(420px, calc(100vh - 90px)) !important;
+    max-height: min(420px, calc(100dvh - 90px)) !important;
+    overscroll-behavior: contain;
+    padding-top: 0;
+    padding-bottom: 0;
+}
 
-    /* navbar publik: menu notifikasi selebar layar, tepat di bawah header */
-    body.public-page .public-navbar .dropdown-menu.show {
-        position: fixed !important;
-        inset: 60px 8px auto 8px !important;
-        transform: none !important;
-        width: auto;
-        min-width: 0 !important;
-        max-height: min(420px, calc(100vh - 140px)) !important;
-    }
+/* judul "Notifikasi" menempel di atas, tombol "Tandai semua" menempel di bawah:
+   tetap terlihat walau daftar notifikasi panjang dan di-scroll */
+.app-header .dropdown-menu > li:first-child:has(.dropdown-header),
+.public-navbar .dropdown-menu > li:first-child:has(.dropdown-header) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bs-dropdown-bg);
+    padding-top: .5rem;
+}
+
+.app-header .dropdown-menu > li:last-child:has(form),
+.public-navbar .dropdown-menu > li:last-child:has(form) {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--bs-dropdown-bg);
+    border-top: 1px solid var(--bs-dropdown-divider-bg);
+    padding-bottom: .35rem;
+}
+
+.app-header .dropdown-menu > li:last-child:has(form) .dropdown-item,
+.public-navbar .dropdown-menu > li:last-child:has(form) .dropdown-item {
+    padding-block: .6rem;
+    font-weight: 600;
+}
+
+/* divider sebelum tombol tidak perlu lagi (sudah ada garis di tombol sticky) */
+.app-header .dropdown-menu > li:has(+ li:last-child form) > .dropdown-divider,
+.public-navbar .dropdown-menu > li:has(+ li:last-child form) > .dropdown-divider {
+    display: none;
+}
+
+/* item yang tidak punya tombol "Tandai semua" tetap punya ruang bawah */
+.app-header .dropdown-menu > li:last-child:not(:has(form)),
+.public-navbar .dropdown-menu > li:last-child:not(:has(form)) {
+    padding-bottom: .5rem;
+}
+
+/* ikon box tanpa warna di halaman transaksi (bg-orange tidak ada di Bootstrap 5) */
+.bg-orange {
+    background-color: #fd7e14 !important;
+    color: #fff !important;
+}
+
+@media (max-width: 767.98px) {
 
     /* header admin: lonceng bukan item paling kanan, jadi menu dibuat selebar layar */
     .app-header .dropdown-menu.show {
@@ -2817,6 +2903,13 @@ body.public-page .stats-page .activity-view-all {
         width: auto;
         min-width: 0 !important;
     }
+}
+
+/* --- badge jumlah notifikasi admin tidak terpotong tepi atas layar --- */
+.app-header .dropdown-toggle .badge {
+    top: .6rem !important;
+    font-size: .58rem !important;
+    min-width: 1.2rem;
 }
 
 /* --- ringkasan (info-box) --- */
@@ -3263,5 +3356,28 @@ body.public-page .stats-page .activity-view-all {
     /* konten tidak tertutup bar bawah */
     body:has(.admin-bottom-nav) .app-main {
         padding-bottom: calc(62px + env(safe-area-inset-bottom));
+    }
+}
+
+/* HP landscape: bar admin lebih tipis, ikon & label sejajar */
+@media (max-width: 991.98px) and (max-height: 500px) {
+    .admin-bottom-nav {
+        height: calc(48px + env(safe-area-inset-bottom));
+        padding-left: max(8px, env(safe-area-inset-left));
+        padding-right: max(8px, env(safe-area-inset-right));
+    }
+
+    .admin-bottom-nav a {
+        flex-direction: row;
+        gap: 6px;
+        font-size: .75rem;
+    }
+
+    .admin-bottom-nav a .bi {
+        font-size: 1.1rem;
+    }
+
+    body:has(.admin-bottom-nav) .app-main {
+        padding-bottom: calc(48px + env(safe-area-inset-bottom));
     }
 }

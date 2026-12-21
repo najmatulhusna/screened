@@ -134,32 +134,51 @@
 
     {{-- Navigasi bawah khusus HP (<= 767px): menggantikan menu hamburger --}}
     <nav class="mobile-bottom-nav" aria-label="Navigasi utama">
-        <a href="{{ route('collection') }}" class="{{ request()->routeIs('collection', 'watchitem.*') ? 'active' : '' }}"
-            @if(request()->routeIs('collection')) aria-current="page" @endif>
-            <i class="bi bi-film" aria-hidden="true"></i><span>Collection</span>
-        </a>
-        <a href="{{ route('vip') }}" class="{{ request()->routeIs('vip') ? 'active' : '' }}"
-            @if(request()->routeIs('vip')) aria-current="page" @endif>
-            <i class="bi bi-gem" aria-hidden="true"></i><span>VIP</span>
-        </a>
-        @auth
-            <a href="{{ route('favorites') }}" class="{{ request()->routeIs('favorites') ? 'active' : '' }}"
-                @if(request()->routeIs('favorites')) aria-current="page" @endif>
-                <i class="bi bi-heart" aria-hidden="true"></i><span>Favorites</span>
+        @if(session()->has('admin_id'))
+            {{-- admin yang sedang melihat halaman publik: menu admin tetap di bawah --}}
+            <a href="{{ route('collection') }}" class="{{ request()->routeIs('collection', 'watchitem.*') ? 'active' : '' }}">
+                <i class="bi bi-film" aria-hidden="true"></i><span>Collection</span>
             </a>
-            <a href="{{ route('statistics') }}" class="{{ request()->routeIs('statistics') ? 'active' : '' }}"
-                @if(request()->routeIs('statistics')) aria-current="page" @endif>
-                <i class="bi bi-bar-chart" aria-hidden="true"></i><span>Statistics</span>
+            <a href="{{ route('admin.dashboard') }}">
+                <i class="bi bi-speedometer2" aria-hidden="true"></i><span>Dashboard</span>
             </a>
-        @endauth
-        <a href="{{ route('myalbum.index') }}" class="{{ request()->routeIs('myalbum.*') ? 'active' : '' }}"
-            @if(request()->routeIs('myalbum.*')) aria-current="page" @endif>
-            <i class="bi bi-collection-play" aria-hidden="true"></i><span>My Album</span>
-        </a>
-        @if(! auth()->check() && ! session()->has('admin_id'))
-            <a href="{{ route('login') }}" class="{{ request()->routeIs('login', 'register') ? 'active' : '' }}">
-                <i class="bi bi-person-circle" aria-hidden="true"></i><span>Login</span>
+            <a href="{{ route('admin.manage') }}">
+                <i class="bi bi-table" aria-hidden="true"></i><span>Manage</span>
             </a>
+            <a href="{{ route('admin.add') }}">
+                <i class="bi bi-plus-circle" aria-hidden="true"></i><span>Add New</span>
+            </a>
+            <a href="{{ route('admin.transactions') }}">
+                <i class="bi bi-receipt" aria-hidden="true"></i><span>Transaction</span>
+            </a>
+        @else
+            <a href="{{ route('collection') }}" class="{{ request()->routeIs('collection', 'watchitem.*') ? 'active' : '' }}"
+                @if(request()->routeIs('collection')) aria-current="page" @endif>
+                <i class="bi bi-film" aria-hidden="true"></i><span>Collection</span>
+            </a>
+            <a href="{{ route('vip') }}" class="{{ request()->routeIs('vip') ? 'active' : '' }}"
+                @if(request()->routeIs('vip')) aria-current="page" @endif>
+                <i class="bi bi-gem" aria-hidden="true"></i><span>VIP</span>
+            </a>
+            @auth
+                <a href="{{ route('favorites') }}" class="{{ request()->routeIs('favorites') ? 'active' : '' }}"
+                    @if(request()->routeIs('favorites')) aria-current="page" @endif>
+                    <i class="bi bi-heart" aria-hidden="true"></i><span>Favorites</span>
+                </a>
+                <a href="{{ route('statistics') }}" class="{{ request()->routeIs('statistics') ? 'active' : '' }}"
+                    @if(request()->routeIs('statistics')) aria-current="page" @endif>
+                    <i class="bi bi-bar-chart" aria-hidden="true"></i><span>Statistics</span>
+                </a>
+            @endauth
+            <a href="{{ route('myalbum.index') }}" class="{{ request()->routeIs('myalbum.*') ? 'active' : '' }}"
+                @if(request()->routeIs('myalbum.*')) aria-current="page" @endif>
+                <i class="bi bi-collection-play" aria-hidden="true"></i><span>My Album</span>
+            </a>
+            @guest
+                <a href="{{ route('login') }}" class="{{ request()->routeIs('login', 'register') ? 'active' : '' }}">
+                    <i class="bi bi-person-circle" aria-hidden="true"></i><span>Login</span>
+                </a>
+            @endguest
         @endif
     </nav>
 
